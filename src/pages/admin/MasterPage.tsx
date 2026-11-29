@@ -19,7 +19,7 @@ type Kolom = (typeof SKEMA)[TipeData]['kolom'][number];
 type Baris = Record<string, unknown>;
 
 /** Kolom angka yang tampil sebagai rupiah. */
-const RUPIAH = new Set(['nilai_faktur', 'sisa_tagihan', 'harga', 'limit_kredit', 'rpp13']);
+const RUPIAH = new Set(['nilai_faktur', 'sisa_tagihan', 'harga', 'limit_kredit', 'rpp13', 'target_sales']);
 const PILIHAN: Record<string, string[]> = { channel: ['GT', 'MT'], tipe_bayar: ['TUNAI', 'KREDIT'] };
 /** Kolom identitas tampil paling kiri (penting di layar sempit). */
 const DEPAN = ['no_faktur', 'kode_toko', 'nama_toko', 'kode_sku', 'nama_sku', 'tanggal_kunjungan', 'tanggal_po'];

@@ -113,6 +113,26 @@ export function normalizeDate(v: unknown): ISODate | null {
   return null;
 }
 
+/** Bulan periode → "YYYY-MM". Menerima "2026-11", "11-2026", "Nov 2026", "Nov-26", atau tanggal / sel tanggal Excel. */
+export function normalizeBulan(v: unknown): string | null {
+  const gabung = (th: number, b: number) => (b >= 1 && b <= 12 ? `${pad(th, 4)}-${pad(b)}` : null);
+  if (typeof v === 'string') {
+    const s = v.trim();
+    const ym = /^(\d{4})[-/.](\d{1,2})$/.exec(s);
+    if (ym) return gabung(Number(ym[1]), Number(ym[2]));
+    const my = /^(\d{1,2})[-/.](\d{4})$/.exec(s);
+    if (my) return gabung(Number(my[2]), Number(my[1]));
+    const nama = /^([a-z]+)\.?[\s/.-]+(\d{4}|\d{2})$/i.exec(s);
+    if (nama) {
+      const b = bulanDariNama(nama[1]);
+      return b ? gabung(nama[2].length === 2 ? 2000 + Number(nama[2]) : Number(nama[2]), b) : null;
+    }
+    // Angka polos pendek ("2026") bukan serial tanggal.
+    if (/^\d{1,4}$/.test(s)) return null;
+  } else if (typeof v === 'number' && v < 20_000) return null;
+  return normalizeDate(v)?.slice(0, 7) ?? null;
+}
+
 const NAMA_BULAN: [number, string[]][] = [
   [1, ['jan', 'januari', 'january']],
   [2, ['feb', 'februari', 'february', 'pebruari']],

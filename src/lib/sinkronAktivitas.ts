@@ -5,7 +5,7 @@
  */
 import { normKode } from './billing';
 import { laporkan401, RemoteError } from './remote';
-import type { Aktivitas, CekStok, Penagihan, PurchaseOrder, Retur, StatusKunjungan } from './types';
+import type { Aktivitas, CekStok, Penagihan, PurchaseOrder, RealisasiRow, Retur, StatusKunjungan } from './types';
 
 export type JenisAkt = keyof Aktivitas;
 export const JENIS_AKT: JenisAkt[] = ['penagihan', 'stok', 'po', 'kunjungan', 'retur'];
@@ -170,6 +170,17 @@ export async function tarikAkt(sejak: number, fetcher: typeof fetch = fetch): Pr
     throw new RemoteError('Server data tidak terjangkau', 0);
   }
   return baca<HasilTarik>(res);
+}
+
+/** Total nilai PO salesman lain (di luar lingkup akun) untuk Target Sales MT. */
+export async function tarikRealisasi(fetcher: typeof fetch = fetch): Promise<RealisasiRow[]> {
+  let res: Response;
+  try {
+    res = await fetcher(`${BASE}?realisasi=1`, { cache: 'no-store' });
+  } catch {
+    throw new RemoteError('Server data tidak terjangkau', 0);
+  }
+  return baca<RealisasiRow[]>(res);
 }
 
 export async function kirimAkt(items: ItemKirim[], fetcher: typeof fetch = fetch): Promise<{ seq: number }> {

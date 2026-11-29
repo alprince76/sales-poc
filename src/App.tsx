@@ -19,6 +19,7 @@ import { SalesSessionProvider } from './pages/sales/session';
 import { VisitPage } from './pages/sales/VisitPage';
 import { useData } from './state';
 import { MslPage } from './pages/admin/MslPage';
+import { TargetPage } from './pages/admin/TargetPage';
 import { MtAktivitasPage, MtLayout, MtOrderPage, MtRutePage, MtTokoListPage } from './pages/mt/MtPages';
 import { MtRedirect, MtTokoPage } from './pages/mt/MtStore';
 
@@ -133,6 +134,7 @@ export function App() {
         <Route path="po" element={<Wajib menu="ops.po"><POPage /></Wajib>} />
         <Route path="stok" element={<Wajib menu="ops.stok"><StokPage /></Wajib>} />
         <Route path="msl" element={<Wajib menu="ops.msl"><MslPage /></Wajib>} />
+        <Route path="target" element={<Wajib menu="ops.target"><TargetPage /></Wajib>} />
         <Route path="data" element={<Wajib menu="data.upload"><DataPage /></Wajib>} />
         <Route path="master" element={<MasterPage />} />
         <Route path="master/:jenis" element={<MasterPage />} />

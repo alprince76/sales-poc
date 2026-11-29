@@ -19,7 +19,7 @@ const TANPA_MOQ = { moq: 1 };
 import { newId, useData } from '../../state';
 import { useSalesSession } from '../sales/session';
 import { ActionBar, InfoHistori, KonfirmasiPO } from '../sales/VisitPage';
-import { AvgOrderInfo, SkuRow, useMslToko } from './shared';
+import { AvgOrderInfo, SkuRow, TargetInfo, useMslToko } from './shared';
 
 type Step = 'po' | 'msl' | 'summary';
 const STEPS: { id: Step; label: string }[] = [
@@ -181,7 +181,12 @@ function InputPOStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => voi
         terpilih={new Set(Object.keys(k))}
         onPilih={tambah}
         label="Cari SKU untuk PO"
-        info={(p) => <AvgOrderInfo qty={avgIdx.get(`${normKode(kodeToko)}|${p.kode_sku}`)} p={p} />}
+        info={(p) => (
+          <>
+            <AvgOrderInfo qty={avgIdx.get(`${normKode(kodeToko)}|${p.kode_sku}`)} p={p} />
+            <TargetInfo kodeToko={kodeToko} kodeSku={p.kode_sku} D={D} />
+          </>
+        )}
         renderExtra={(p) => (
           <QtyInline label={p.nama_sku} value={k[p.kode_sku] ?? 0} isi={p.isi_karton} satuan={p.satuan} onChange={(n) => setQtyKeranjang(kodeToko, p.kode_sku, Math.max(0, n))} />
         )}
@@ -205,6 +210,7 @@ function InputPOStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => voi
                       <div className="min-w-0">
                         <div className="text-sm font-semibold leading-snug text-slate-900">{p.nama_sku}</div>
                         <AvgOrderInfo qty={avg} p={p} />
+                        <TargetInfo kodeToko={kodeToko} kodeSku={p.kode_sku} D={D} />
                         <div className="text-xs text-slate-500">
                           {p.kode_sku} · {p.sub_brand ?? p.divisi} · {formatRupiah(p.harga)}/{p.satuan}
                         </div>

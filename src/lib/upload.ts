@@ -1,5 +1,6 @@
 /** Ringkasan & warning setelah upload (US-A1, US-A2). Pure. */
 import { normKode } from './billing';
+import { normGroup } from './target';
 import { kunciBaris } from './jenisData';
 import type { TipeData } from './parse';
 import type { DataSet, Kunjungan, MasterToko } from './types';
@@ -151,6 +152,29 @@ export function ringkasUpload(
       baris: [
         { label: 'Baris Avg Order', nilai: data.avgorder.length.toLocaleString('id-ID') },
         { label: 'Toko', nilai: toko.size.toLocaleString('id-ID') },
+      ],
+      warning,
+    };
+  }
+
+  if (tipe === 'target') {
+    const tokoMT = data.master.filter((m) => m.channel === 'MT');
+    const groupToko = new Set(tokoMT.map((m) => normGroup(m.cust_group)).filter(Boolean));
+    const groups = [...new Map(data.target.map((t) => [normGroup(t.customer_group), t.customer_group])).entries()];
+    if (tokoMT.length) {
+      const asingGroup = groups.filter(([k]) => !groupToko.has(k)).map(([, nama]) => nama);
+      if (asingGroup.length) warning.push(`${asingGroup.length} customer group tidak ada di Data Store MT: ${contoh(asingGroup)}`);
+      const tanpaGroup = tokoMT.filter((m) => !normGroup(m.cust_group)).length;
+      if (tanpaGroup) warning.push(`${tanpaGroup} toko MT belum punya customer group, jadi tidak melihat target`);
+    }
+    const produkKode = new Set(data.produk.map((p) => normKode(p.kode_sku)));
+    const asing = [...new Set(data.target.filter((t) => !produkKode.has(normKode(t.kode_sku))).map((t) => t.kode_sku))];
+    if (data.produk.length && asing.length) warning.push(`${asing.length} SKU di Target Sales tidak ada di Master SKU: ${contoh(asing)}`);
+    return {
+      baris: [
+        { label: 'Baris target', nilai: data.target.length.toLocaleString('id-ID') },
+        { label: 'Customer group', nilai: groups.length.toLocaleString('id-ID') },
+        { label: 'Periode', nilai: [...new Set(data.target.map((t) => t.periode))].sort().join(', ') || '–' },
       ],
       warning,
     };

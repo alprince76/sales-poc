@@ -35,6 +35,7 @@ beforeAll(() => {
     msl: parsed.msl.valid,
     price: parsed.price.valid,
     avgorder: parsed.avgorder.valid,
+    target: parsed.target.valid,
   };
 });
 

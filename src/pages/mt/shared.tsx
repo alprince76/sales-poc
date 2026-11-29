@@ -4,6 +4,7 @@ import { Badge, cn } from '../../components/ui';
 import { QtyUnit } from '../../components/QtyUnit';
 import { normKode } from '../../lib/billing';
 import type { ISODate } from '../../lib/dates';
+import { bulanDari } from '../../lib/target';
 import { formatRupiah } from '../../lib/format';
 import { compliance, daftarSkuMSL, labelWarning, teksTerakhirOrder, type SkuMSL } from '../../lib/msl';
 import { formatQty, historiToko, suggestedQty, validasiQty, type ProdukLengkap } from '../../lib/order';
@@ -78,6 +79,23 @@ export function AvgOrderInfo({ qty, p }: { qty: number | undefined; p: Pick<Prod
   );
 }
 
+/** Sisa Target Sales customer group toko ini di bulan D; berkurang oleh PO semua outlet se-group. */
+export function TargetInfo({ kodeToko, kodeSku, D }: { kodeToko: string; kodeSku: string; D: ISODate }) {
+  const { targetSales } = useData();
+  const t = targetSales.cari(kodeToko, kodeSku, bulanDari(D));
+  if (!t) return null;
+  const tercapai = t.sisa === 0;
+  return (
+    <div className="my-0.5">
+      <span className={cn('inline-block rounded-lg px-2 py-0.5 text-[11px] font-semibold tabular', tercapai ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900')}>
+        {tercapai
+          ? `Target ${t.group} tercapai: ${formatRupiah(t.realisasi)} dari ${formatRupiah(t.target)}`
+          : `Target ${t.group}: sisa ${formatRupiah(t.sisa)} dari ${formatRupiah(t.target)}`}
+      </span>
+    </div>
+  );
+}
+
 /** Satu baris SKU: info + warning + Add to PO (atau stepper bila sudah di keranjang). */
 export function SkuRow({ s, kodeToko, D }: { s: SkuMSL; kodeToko: string; D: ISODate }) {
   const { keranjang, setQtyKeranjang, data, avgIdx } = useData();
@@ -108,6 +126,7 @@ export function SkuRow({ s, kodeToko, D }: { s: SkuMSL; kodeToko: string; D: ISO
           )}
           <div className="text-sm font-semibold leading-snug text-slate-900">{s.nama_sku}</div>
           <AvgOrderInfo qty={avgIdx.get(`${normKode(kodeToko)}|${s.kode_sku}`)} p={s} />
+          <TargetInfo kodeToko={kodeToko} kodeSku={s.kode_sku} D={D} />
           <div className="mt-0.5 text-xs text-slate-500">
             {s.kode_sku} · {s.sub_brand ?? s.kategori ?? s.divisi} · <span className="font-medium tabular text-slate-700">{formatRupiah(s.harga)}</span>/{s.satuan}
           </div>

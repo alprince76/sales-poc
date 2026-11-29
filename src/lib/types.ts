@@ -112,6 +112,24 @@ export interface AvgOrder {
   avg_order: number;
 }
 
+/** Target Sales MT per customer group per SKU per bulan (rupiah). */
+export interface TargetSales {
+  customer_group: string;
+  kode_sku: string;
+  /** "YYYY-MM". */
+  periode: string;
+  target_sales: number;
+}
+
+/** Total nilai PO per toko + bulan + SKU (untuk realisasi target dari salesman lain). */
+export interface RealisasiRow {
+  kode_toko: string;
+  /** "YYYY-MM". */
+  bulan: string;
+  kode_sku: string;
+  nilai: number;
+}
+
 export interface DataSet {
   master: MasterToko[];
   rovi: Faktur[];
@@ -122,6 +140,7 @@ export interface DataSet {
   msl: MslListing[];
   price: PriceList[];
   avgorder: AvgOrder[];
+  target: TargetSales[];
 }
 
 export type StatusFaktur = 'OVERDUE' | 'JATUH_TEMPO_HARI_INI' | 'BELUM_JATUH_TEMPO';

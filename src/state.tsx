@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { indexFaktur, indexMaster, normKode, type FakturIndex } from './lib/billing';
 import { applyPenagihan } from './lib/collection';
 import { indexMsl, indexTransaksi, type IndexTransaksi } from './lib/msl';
+import { barisRealisasi, indexTargetSales, type IndexTargetSales } from './lib/target';
 import { gabungProduk, indexAvgOrder, type ProdukLengkap } from './lib/order';
 import { bacaDataSet, bacaWorkbook, SEMUA_TIPE, type TipeData } from './lib/parse';
 import { ambilData, ambilMeta, bandingVersi, hapusData, RemoteError, simpanData, ubahBaris as ubahBarisServer, type MetaServer, type OpBaris } from './lib/remote';
@@ -17,6 +18,7 @@ import {
   semuaItem,
   tambahOutbox,
   tarikAkt,
+  tarikRealisasi,
   TUMPANG_SEQ,
   type ItemKirim,
 } from './lib/sinkronAktivitas';
@@ -29,6 +31,7 @@ import type {
   MasterToko,
   Penagihan,
   PurchaseOrder,
+  RealisasiRow,
   Retur,
 } from './lib/types';
 import { selesaikan, tandaiLangkah, type ReasonKunjungan } from './lib/visit';
@@ -45,6 +48,7 @@ const kunciAkun = (penggunaId: string) => ({
   KERANJANG: `svdi-v2-keranjang-mt:${penggunaId}`,
   OUTBOX: `svdi-v2-akt-outbox:${penggunaId}`,
   SINK: `svdi-v2-akt-sinkron:${penggunaId}`,
+  REALISASI: `svdi-v2-realisasi:${penggunaId}`,
 });
 
 /** Aktivitas awal akun ini: simpanan per akun, atau (sekali) data lama perangkat sebelum ada login — hanya yang dalam lingkup akun. */
@@ -87,7 +91,7 @@ interface Meta {
 export const INTERVAL_SINKRON = 60_000;
 
 const semua = <V,>(v: V) => Object.fromEntries(SEMUA_TIPE.map((t) => [t, v])) as Record<TipeData, V>;
-const EMPTY_DATA: DataSet = { master: [], rovi: [], pjp: [], produk: [], rules: [], histori: [], msl: [], price: [], avgorder: [] };
+const EMPTY_DATA: DataSet = { master: [], rovi: [], pjp: [], produk: [], rules: [], histori: [], msl: [], price: [], avgorder: [], target: [] };
 const EMPTY_AKT: Aktivitas = { penagihan: [], stok: [], po: [], kunjungan: [], retur: [] };
 const metaKosong = (): Meta => ({ sumber: semua<Sumber>('dummy'), updatedAt: semua<string | null>(null), version: semua<number | null>(null) });
 const salinMeta = (m: Meta): Meta => ({ sumber: { ...m.sumber }, updatedAt: { ...m.updatedAt }, version: { ...m.version } });
@@ -134,7 +138,7 @@ async function fetchDummy(): Promise<DataSet> {
   const res = await fetch(DUMMY_URL);
   if (!res.ok) throw new Error(`Gagal memuat data dummy (${res.status})`);
   const p = bacaDataSet(bacaWorkbook(new Uint8Array(await res.arrayBuffer())));
-  return { master: p.master.valid, rovi: p.rovi.valid, pjp: p.pjp.valid, produk: p.produk.valid, rules: p.rules.valid, histori: p.histori.valid, msl: p.msl.valid, price: p.price.valid, avgorder: p.avgorder.valid };
+  return { master: p.master.valid, rovi: p.rovi.valid, pjp: p.pjp.valid, produk: p.produk.valid, rules: p.rules.valid, histori: p.histori.valid, msl: p.msl.valid, price: p.price.valid, avgorder: p.avgorder.valid, target: p.target.valid };
 }
 
 export function newId(): string {
@@ -177,6 +181,8 @@ interface Ctx {
   mslIdx: Map<string, Set<string>>;
   /** Avg Order MT: "toko|sku" → Pcs. */
   avgIdx: Map<string, number>;
+  /** Target Sales MT per customer group (realisasi dari PO semua salesman). */
+  targetSales: IndexTargetSales;
   /** Histori + PO aplikasi → dasar warning MSL yang dinamis. */
   trxIdx: IndexTransaksi;
   aktivitas: Aktivitas;
@@ -565,6 +571,17 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     setAktTerakhir(s.terakhir);
   }, []);
 
+  // Total PO salesman di luar lingkup (Target Sales MT); disimpan supaya tetap tampil saat offline.
+  const [realisasiLain, setRealisasiLain] = useState<RealisasiRow[]>(() => lsGet<RealisasiRow[]>(K.REALISASI) ?? []);
+  const simpanRealisasi = useCallback(
+    (rows: RealisasiRow[]) => {
+      lsSet(K.REALISASI, rows);
+      setRealisasiLain((lama) => (JSON.stringify(lama) === JSON.stringify(rows) ? lama : rows));
+    },
+    [K],
+  );
+  const lingkupTerbatas = !!lingkup;
+
   const aktJalan = useRef(false);
   const aktLagi = useRef(false);
   /** Kirim outbox + tarik perubahan dari perangkat lain. Satu proses sekaligus; panggilan saat berjalan dijadwalkan ulang. */
@@ -606,13 +623,17 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
           setOutbox(buangTerkirim(outboxRef.current, kirim));
         }
         simpanSinkAkt({ ...s, terakhir: new Date().toISOString() });
+        if (lingkupTerbatas) {
+          // Gagal (mis. peran tanpa izin MT) tidak mengganggu sinkron aktivitas.
+          await tarikRealisasi().then(simpanRealisasi, () => undefined);
+        }
       } while (aktLagi.current);
     } catch {
       /* offline / server bermasalah → tetap di outbox, dicoba lagi nanti */
     } finally {
       aktJalan.current = false;
     }
-  }, [setAktLokal, setOutbox, simpanSinkAkt]);
+  }, [setAktLokal, setOutbox, simpanSinkAkt, simpanRealisasi, lingkupTerbatas]);
   const sinkronAktRef = useRef(sinkronAktivitas);
   sinkronAktRef.current = sinkronAktivitas;
 
@@ -664,9 +685,10 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     }
     setOutbox([]);
     setAktLokal(EMPTY_AKT);
+    simpanRealisasi([]);
     updateKeranjang(() => ({}));
     return mode;
-  }, [setAktLokal, setOutbox, simpanSinkAkt, updateKeranjang]);
+  }, [setAktLokal, setOutbox, simpanSinkAkt, updateKeranjang, simpanRealisasi]);
   const simpanRetur = useCallback(
     (r: Retur) => updateAkt((a) => ({ ...a, retur: [...(a.retur ?? []).filter((x) => x.id !== r.id), r] })),
     [updateAkt],
@@ -727,6 +749,11 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     };
   }, [raw, aktivitas.penagihan, aktivitas.retur, lingkupKey]);
 
+  const targetSales = useMemo(
+    () => indexTargetSales(raw.target, raw.master, barisRealisasi(aktivitas.po, realisasiLain, lingkupKey ? lingkupKey.split('|') : null)),
+    [raw.target, raw.master, aktivitas.po, realisasiLain, lingkupKey],
+  );
+
   const trxIdx = useMemo(() => indexTransaksi(raw.histori, aktivitas.po), [raw.histori, aktivitas.po]);
 
   const value: Ctx = {
@@ -735,6 +762,7 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     raw,
     ...derived,
     trxIdx,
+    targetSales,
     keranjang,
     setQtyKeranjang,
     kosongkanKeranjang,

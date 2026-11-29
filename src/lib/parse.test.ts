@@ -164,6 +164,7 @@ describe('v11: file mentah & template', () => {
       msl: [{ kode_toko: 'M1', kode_sku: '124024', status_listed: true }],
       price: [{ kode_sku: '124024', harga: 1200, channel: 'MT' }],
       avgorder: [{ kode_toko: 'M1', kode_sku: '124024', avg_order: 12 }],
+      target: [{ customer_group: 'BORMA GROUP', kode_sku: '124024', periode: '2026-11', target_sales: 100000000 }],
     };
     for (const t of SEMUA_TIPE) {
       const wb = bacaWorkbook(XLSX.write(buatWorkbook(t, contoh[t]), { type: 'array', bookType: 'xlsx' }));

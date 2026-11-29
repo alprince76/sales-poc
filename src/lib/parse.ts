@@ -3,14 +3,15 @@
  * Header case-insensitive (spasi → underscore). Nomor baris = nomor baris Excel (header = baris 1).
  */
 import * as XLSX from 'xlsx';
-import { normalizeDate } from './dates';
+import { normalizeBulan, normalizeDate } from './dates';
+import { kunciTarget } from './target';
 import { normKode } from './billing';
-import type { AvgOrder, DataSet, Faktur, HistoriSales, Kunjungan, MasterToko, MslListing, OrderRule, PriceList, Produk } from './types';
+import type { AvgOrder, TargetSales, DataSet, Faktur, HistoriSales, Kunjungan, MasterToko, MslListing, OrderRule, PriceList, Produk } from './types';
 
 export type TipeData = keyof DataSet;
-export const SEMUA_TIPE: TipeData[] = ['master', 'rovi', 'pjp', 'produk', 'rules', 'histori', 'msl', 'price', 'avgorder'];
+export const SEMUA_TIPE: TipeData[] = ['master', 'rovi', 'pjp', 'produk', 'rules', 'histori', 'msl', 'price', 'avgorder', 'target'];
 
-type JenisKolom = 'string' | 'date' | 'int' | 'bool';
+type JenisKolom = 'string' | 'date' | 'int' | 'bool' | 'bulan';
 interface Kolom {
   nama: string;
   jenis: JenisKolom;
@@ -124,6 +125,15 @@ export const SKEMA: Record<TipeData, { sheet: string; kolom: Kolom[] }> = {
       { nama: 'kode_toko', jenis: 'string', wajib: true, alias: ['outlet', 'kode_outlet', 'cust_code', 'customer'] },
       { nama: 'kode_sku', jenis: 'string', wajib: true, alias: ['sku', 'kode_material', 'material'] },
       { nama: 'avg_order', jenis: 'int', wajib: true, alias: ['avg', 'average_order', 'rata_rata_order', 'rata2_order', 'avg_qty'] },
+    ],
+  },
+  target: {
+    sheet: 'Target_Sales_MT',
+    kolom: [
+      { nama: 'customer_group', jenis: 'string', wajib: true, alias: ['cust_group', 'group_outlet', 'outlet_group', 'group'] },
+      { nama: 'kode_sku', jenis: 'string', wajib: true, alias: ['sku', 'kode_material', 'material'] },
+      { nama: 'periode', jenis: 'bulan', wajib: true, alias: ['bulan', 'month', 'period'] },
+      { nama: 'target_sales', jenis: 'int', wajib: true, alias: ['target', 'target_rp', 'nilai_target', 'sales_target'] },
     ],
   },
 };
@@ -388,6 +398,10 @@ function parseRows<T>(tipe: TipeData, header: unknown[], rows: Rows, peta?: Peta
         const d = normalizeDate(raw);
         if (d) obj[k.nama] = d;
         else alasan.push(`${labelKolom(k.nama)} bukan tanggal ${kutip(raw)}. Tulis seperti 09-11-2026 atau 2026-11-09`);
+      } else if (k.jenis === 'bulan') {
+        const b = normalizeBulan(raw);
+        if (b) obj[k.nama] = b;
+        else alasan.push(`${labelKolom(k.nama)} bukan bulan ${kutip(raw)}. Tulis seperti 2026-11 atau Nov 2026`);
       } else if (k.jenis === 'bool') {
         const b = parseBool(raw);
         if (b === null) alasan.push(`${labelKolom(k.nama)} harus YA atau TIDAK, bukan ${kutip(raw)}`);
@@ -426,6 +440,11 @@ function parseRows<T>(tipe: TipeData, header: unknown[], rows: Rows, peta?: Peta
       if (seenFaktur.has(key)) alasan.push(`SKU ${obj.kode_sku} untuk channel ${obj.channel ?? 'semua'} sudah ada di baris sebelumnya`);
       seenFaktur.add(key);
     }
+    if (tipe === 'target' && !alasan.length) {
+      const key = kunciTarget(obj.customer_group as string, obj.kode_sku as string, obj.periode as string);
+      if (seenFaktur.has(key)) alasan.push(`SKU ${obj.kode_sku} untuk group ${obj.customer_group} periode ${obj.periode} sudah ada di baris sebelumnya`);
+      seenFaktur.add(key);
+    }
     if ((tipe === 'produk' || tipe === 'rules') && !alasan.length) {
       const sku = obj.kode_sku as string;
       if (seenFaktur.has(sku)) alasan.push(`Kode SKU ${sku} sudah ada di baris sebelumnya`);
@@ -452,6 +471,7 @@ export function parseSheet(tipe: 'rules', ws: XLSX.WorkSheet): HasilParse<OrderR
 export function parseSheet(tipe: 'histori', ws: XLSX.WorkSheet): HasilParse<HistoriSales>;
 export function parseSheet(tipe: 'msl', ws: XLSX.WorkSheet): HasilParse<MslListing>;
 export function parseSheet(tipe: 'avgorder', ws: XLSX.WorkSheet): HasilParse<AvgOrder>;
+export function parseSheet(tipe: 'target', ws: XLSX.WorkSheet): HasilParse<TargetSales>;
 export function parseSheet(tipe: 'price', ws: XLSX.WorkSheet): HasilParse<PriceList>;
 export function parseSheet(tipe: TipeData, ws: XLSX.WorkSheet, peta?: PetaKolom): HasilParse<unknown>;
 export function parseSheet(tipe: TipeData, ws: XLSX.WorkSheet, peta?: PetaKolom): HasilParse<unknown> {
@@ -498,6 +518,7 @@ const FORMAT_KOLOM: Record<JenisKolom, string> = {
   date: 'Tanggal: YYYY-MM-DD (atau DD-MM-YYYY / tanggal Excel)',
   int: 'Angka bulat (boleh 1.250.000 / Rp 1.250.000)',
   bool: 'YA / TIDAK',
+  bulan: 'Bulan: YYYY-MM (atau Nov 2026 / tanggal di bulan itu)',
 };
 const FORMAT_KHUSUS: Record<string, string> = {
   channel: 'GT / MT',
@@ -609,5 +630,6 @@ export function bacaDataSet(wb: XLSX.WorkBook) {
     msl: opt('msl', (ws) => parseSheet('msl', ws)),
     price: opt('price', (ws) => parseSheet('price', ws)),
     avgorder: opt('avgorder', (ws) => parseSheet('avgorder', ws)),
+    target: opt('target', (ws) => parseSheet('target', ws)),
   };
 }

@@ -13,6 +13,7 @@ const NAMA: Record<TipeData, string> = {
   msl: 'SKU listed MT',
   price: 'Price list',
   avgorder: 'Avg order MT',
+  target: 'Target sales MT',
 };
 
 /** Toast saat data master berubah karena upload admin (sinkron dari server). */

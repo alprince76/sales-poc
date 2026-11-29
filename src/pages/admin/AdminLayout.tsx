@@ -1,4 +1,4 @@
-import { Boxes, ChevronDown, ClipboardList, Database, HandCoins, KeyRound, LayoutDashboard, ListChecks, LogOut, Menu, Route as RouteIcon, ShoppingCart, Smartphone, Store, Table2, Users, X } from 'lucide-react';
+import { Boxes, ChevronDown, ClipboardList, Database, HandCoins, KeyRound, LayoutDashboard, ListChecks, LogOut, Menu, Route as RouteIcon, ShoppingCart, Smartphone, Store, Table2, Target, Users, X } from 'lucide-react';
 import { useAuth } from '../../auth';
 import { boleh } from '../../lib/akses';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -16,6 +16,7 @@ const NAV = [
   { to: '/admin/po', label: 'Purchase Order', icon: ShoppingCart, menu: 'ops.po' },
   { to: '/admin/stok', label: 'Cek Stok', icon: Boxes, menu: 'ops.stok' },
   { to: '/admin/msl', label: 'SKU Listed Compliance (MT)', icon: ListChecks, menu: 'ops.msl' },
+  { to: '/admin/target', label: 'Target Sales (MT)', icon: Target, menu: 'ops.target' },
 ];
 
 const navCls = ({ isActive }: { isActive: boolean }) =>

@@ -2,12 +2,14 @@
  * Aktivitas lapangan (PO, penagihan, cek stok, status kunjungan) — satu baris per item, disinkron ke semua perangkat.
  *
  *   GET    /api/aktivitas?sejak=N   item dengan seq > N (delta), + seq terbaru & id reset
+ *   GET    /api/aktivitas?realisasi=1  total nilai PO per toko+bulan+SKU dari SR di luar lingkup (Target Sales MT)
  *   POST   /api/aktivitas           { items: [{ jenis, id, data }] } → upsert (id sama = timpa)
  *   DELETE /api/aktivitas           hapus semua aktivitas (Reset aktivitas di admin)
  *
  * `seq` naik setiap item ditulis, jadi perangkat cukup menarik yang berubah sejak terakhir.
  */
 import { neon } from '@neondatabase/serverless';
+import type { RealisasiRow } from '../../src/lib/types';
 import { BELUM_LOGIN, DITOLAK, tolak, type Sesi } from './auth';
 
 export const JENIS_AKT = ['penagihan', 'stok', 'po', 'kunjungan', 'retur'] as const;
@@ -36,6 +38,8 @@ export interface AktStore {
   tarik(sejak: number, batas: number, lingkup?: string[] | null): Promise<HasilTarik>;
   kirim(items: ItemAkt[]): Promise<{ seq: number }>;
   reset(): Promise<{ reset: number }>;
+  /** Total nilai PO per toko+bulan+SKU dari SR di luar `kecuali`. Tanpa detail PO / salesman. */
+  realisasi(kecuali: string[]): Promise<RealisasiRow[]>;
 }
 
 export const BATAS_TARIK = 5000;
@@ -55,6 +59,22 @@ export function memoryAktStore(): AktStore {
   let seq = 0;
   let resetId = 0;
   return {
+    async realisasi(kecuali) {
+      const total = new Map<string, RealisasiRow>();
+      for (const it of db.values()) {
+        if (it.jenis !== 'po' || kecuali.includes(kodeSR(it.data))) continue;
+        const po = it.data as { kode_toko?: string; tanggal?: string; items?: { kode_sku: string; subtotal: number }[] };
+        for (const i of po.items ?? []) {
+          const kode_toko = String(po.kode_toko ?? '').toUpperCase();
+          const bulan = String(po.tanggal ?? '').slice(0, 7);
+          const kode_sku = String(i.kode_sku).toUpperCase();
+          const k = `${kode_toko}|${bulan}|${kode_sku}`;
+          const r = total.get(k) ?? { kode_toko, bulan, kode_sku, nilai: 0 };
+          total.set(k, { ...r, nilai: r.nilai + (Number(i.subtotal) || 0) });
+        }
+      }
+      return [...total.values()];
+    },
     async tarik(sejak, batas, lingkup) {
       const semua = [...db.values()].filter((x) => x.seq > sejak && dalamLingkup(x.data, lingkup)).sort((a, b) => a.seq - b.seq);
       return { items: semua.slice(0, batas), seq, reset: resetId, lanjut: semua.length > batas };
@@ -95,6 +115,18 @@ export function neonAktStore(url: string): AktStore {
     }));
   const angka = (v: unknown) => Number(v ?? 0);
   return {
+    async realisasi(kecuali) {
+      await init();
+      // PO yang dihapus hanya berupa tanda hapus (tanpa items) → otomatis tidak ikut.
+      const rows = (await sql`
+        SELECT upper(a.data->>'kode_toko') AS kode_toko, left(a.data->>'tanggal', 7) AS bulan,
+               upper(i.value->>'kode_sku') AS kode_sku, SUM((i.value->>'subtotal')::numeric) AS nilai
+        FROM aktivitas a
+        CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(a.data->'items') = 'array' THEN a.data->'items' ELSE '[]'::jsonb END) AS i(value)
+        WHERE a.jenis = 'po' AND NOT (upper(COALESCE(a.data->>'kode_salesman', '')) = ANY(${kecuali}::text[]))
+        GROUP BY 1, 2, 3`) as { kode_toko: string; bulan: string; kode_sku: string; nilai: string }[];
+      return rows.map((r) => ({ ...r, nilai: angka(r.nilai) }));
+    },
     async tarik(sejak, batas, lingkup) {
       await init();
       const rows = (await (lingkup
@@ -159,6 +191,12 @@ export async function handleAktivitas(req: Request, store: AktStore | null, sesi
   if (!store) return gagal(503, 'Database belum dikonfigurasi (set DATABASE_URL / NETLIFY_DATABASE_URL).');
   if (!sesi) return BELUM_LOGIN();
   if (req.method === 'GET') {
+    if (new URL(req.url).searchParams.has('realisasi')) {
+      const t = tolak(sesi, ['app.mt', 'ops.target'], 'lihat');
+      if (t) return t;
+      // Lingkup "semua" sudah menerima seluruh PO lewat sinkron biasa.
+      return json(200, { ok: true, data: sesi.lingkup ? await store.realisasi(sesi.lingkup) : [] });
+    }
     const s = Number(new URL(req.url).searchParams.get('sejak') ?? 0);
     return json(200, { ok: true, data: await store.tarik(Number.isFinite(s) && s > 0 ? Math.floor(s) : 0, BATAS_TARIK, sesi.lingkup) });
   }

@@ -34,6 +34,7 @@ export const MENU: MenuAkses[] = [
   { id: 'ops.po', grup: 'Operasional', nama: 'Purchase Order', path: '/admin/po', aksi: ['lihat', 'ubah'], ket: { ubah: 'Export ke ERP' } },
   { id: 'ops.stok', grup: 'Operasional', nama: 'Cek Stok', path: '/admin/stok', aksi: L },
   { id: 'ops.msl', grup: 'Operasional', nama: 'SKU Listed Compliance (MT)', path: '/admin/msl', aksi: L },
+  { id: 'ops.target', grup: 'Operasional', nama: 'Target Sales (MT)', path: '/admin/target', aksi: L },
   ...JENIS_DATA.map((j) => ({ id: `master.${j.id}`, grup: 'Master Data', nama: j.menu, path: `/admin/master/${j.id}`, aksi: CRUD })),
   {
     id: 'data.upload',

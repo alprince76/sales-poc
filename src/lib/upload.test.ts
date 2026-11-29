@@ -21,6 +21,7 @@ describe('US-A2 Ringkasan & warning upload', () => {
     histori: [],
     msl: [],
     avgorder: [],
+    target: [],
     price: [],
   };
 
