@@ -1,0 +1,21 @@
+// Cloudflare Workers + static assets. Panduan: docs/SETUP_CLOUDFLARE.md
+// Rahasia (DATABASE_URL, SUPERADMIN_*) diisi sebagai Secret di dashboard, JANGAN ditulis di file ini.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Harus sama dengan nama Worker di dashboard Cloudflare.
+  "name": "sales-poc",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-01-01",
+  // node:crypto (scrypt) untuk login.
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    // SPA: /admin, /sales/... dilayani index.html.
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // Variabel yang diisi di dashboard tidak dihapus saat deploy.
+  "keep_vars": true,
+  "observability": { "enabled": true }
+}

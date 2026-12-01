@@ -7,3 +7,7 @@ dist
 .env.*
 !.env.example
 .netlify
+
+# Cloudflare
+.wrangler
+.dev.vars*

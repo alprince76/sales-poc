@@ -71,7 +71,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), apiData(env)],
     test: {
       environment: 'node',
-      include: ['src/**/*.test.ts', 'netlify/**/*.test.ts'],
+      include: ['src/**/*.test.ts', 'netlify/**/*.test.ts', 'worker/**/*.test.ts'],
     },
   };
 });
