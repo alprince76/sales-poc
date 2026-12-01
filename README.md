@@ -125,6 +125,10 @@ Upload admin di **Data & Upload** disimpan ke server dan otomatis dipakai aplika
 2. Env Netlify: `DATABASE_URL`. Deploy ulang. Lokal: isi `DATABASE_URL` di `.env`, lalu `npm run dev` langsung tersambung ke Neon (API jalan sebagai middleware Vite).
 3. Seed data awal agar tidak kosong, lewat tombol **Seed server** di Admin → Data & Upload, atau `npm run seed` (langsung ke Neon), atau `npm run seed -- --api=https://<site>`. Default hanya mengisi jenis data yang belum ada; `--force` untuk menimpa.
 
+**PJP mingguan:** file berisi `kode_salesman, nama_salesman, minggu (1–4), hari, kode_toko, nama_toko, urutan`. Siklus 4 minggu berulang mengikuti kalender; Minggu 1 dimulai Senin 2 Nov 2026 (`ACUAN_MINGGU1` di [pjp.ts](src/lib/pjp.ts)). Kolom tanggal hanya untuk jadwal sekali jalan. Saat beralih dari PJP per tanggal, upload dengan **Ganti semua**.
+
+**Deploy Cloudflare: lihat [docs/SETUP_CLOUDFLARE.md](docs/SETUP_CLOUDFLARE.md).**
+
 **Master Data** (menu admin, dengan submenu Store GT/MT, PJP GT/MT, Tagihan, SKU, MOQ GT, SKU Listed MT, Historical Order GT, Price List):
 - list dengan pencarian dan halaman 50 baris;
 - **tambah, edit, atau hapus per baris** tanpa PIN; form langsung tertutup (optimistic) dan hanya satu baris yang dikirim ke DB (±70–90 ms di Neon), bukan seluruh tabel;

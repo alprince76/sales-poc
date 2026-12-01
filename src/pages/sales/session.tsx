@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { DEFAULT_DATE, useData, type Channel } from '../../state';
+import { todayJakarta } from '../../lib/dates';
+import { useData, type Channel } from '../../state';
 
 const KEY = 'svdi-v2-sales-session';
 
@@ -15,12 +16,14 @@ interface Session {
 
 const Ctx = createContext<Session | null>(null);
 
-function read(key: string): { kode: string; D: string } {
+/** `hari` = hari saat tanggal D dipilih; D hanya dipakai lagi di hari yang sama. */
+function read(key: string): { kode: string; D: string; hari: string } {
+  const hari = todayJakarta();
   try {
     const v = JSON.parse(localStorage.getItem(key) ?? '{}');
-    return { kode: typeof v.kode === 'string' ? v.kode : '', D: typeof v.D === 'string' ? v.D : DEFAULT_DATE };
+    return { kode: typeof v.kode === 'string' ? v.kode : '', D: v.hari === hari && typeof v.D === 'string' ? v.D : hari, hari };
   } catch {
-    return { kode: '', D: DEFAULT_DATE };
+    return { kode: '', D: hari, hari };
   }
 }
 
@@ -42,6 +45,20 @@ export function SalesSessionProvider({ children, channel = 'GT', storageKey = KE
     if (salesmen.length && !salesmen.some((x) => x.kode === s.kode)) setS((p) => ({ ...p, kode: salesmen[0].kode }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [salesmen.map((x) => x.kode).join(), s.kode]);
+
+  // Aplikasi yang dibiarkan terbuka lewat tengah malam ikut pindah ke hari ini saat dibuka lagi.
+  useEffect(() => {
+    const cek = () => {
+      const hari = todayJakarta();
+      setS((p) => (p.hari === hari ? p : { ...p, D: hari, hari }));
+    };
+    window.addEventListener('focus', cek);
+    document.addEventListener('visibilitychange', cek);
+    return () => {
+      window.removeEventListener('focus', cek);
+      document.removeEventListener('visibilitychange', cek);
+    };
+  }, []);
 
   const nama = salesmen.find((x) => x.kode === s.kode)?.nama ?? s.kode;
   return (

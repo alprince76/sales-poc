@@ -1,6 +1,8 @@
 /** Ringkasan & warning setelah upload (US-A1, US-A2). Pure. */
 import { normKode } from './billing';
 import { normGroup } from './target';
+import { todayJakarta } from './dates';
+import { barisMingguan, mingguKe } from './pjp';
 import { kunciBaris } from './jenisData';
 import type { TipeData } from './parse';
 import type { DataSet, Kunjungan, MasterToko } from './types';
@@ -48,7 +50,11 @@ export function ringkasUpload(
 
   if (tipe === 'pjp') {
     const sales = new Set(data.pjp.map((p) => normKode(p.kode_salesman)));
-    const tgl = data.pjp.map((p) => p.tanggal_kunjungan).sort();
+    const tgl = data.pjp.map((p) => p.tanggal_kunjungan).filter(Boolean).sort();
+    const mingguan = data.pjp.filter(barisMingguan).length;
+    const hariIni = todayJakarta();
+    if (mingguan && tgl.length)
+      warning.push(`PJP berisi ${mingguan} baris mingguan dan ${tgl.length} baris bertanggal; keduanya digabung di rute. Untuk beralih penuh ke mingguan, upload dengan "Ganti semua".`);
     const pjpKode = data.pjp.map((p) => p.kode_toko);
     const tidakDiRovi = kodeTidakAda(pjpKode, roviKode);
     if (tidakDiRovi.length)
@@ -68,6 +74,7 @@ export function ringkasUpload(
           nilai: tgl.length ? `${fmt.tanggal(tgl[0])} – ${fmt.tanggal(tgl[tgl.length - 1])}` : '–',
         },
         { label: 'Kunjungan', nilai: data.pjp.length.toLocaleString('id-ID') },
+        ...(mingguan ? [{ label: 'Hari ini', nilai: `${fmt.tanggal(hariIni)} = Minggu ${mingguKe(hariIni)}` }] : []),
       ],
       warning,
     };

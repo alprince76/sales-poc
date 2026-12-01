@@ -47,7 +47,10 @@ export interface Faktur {
 export interface Kunjungan {
   kode_salesman: string;
   nama_salesman: string;
+  /** '' = baris PJP mingguan (pakai minggu + hari), lihat src/lib/pjp.ts. */
   tanggal_kunjungan: ISODate;
+  /** Minggu 1–4 dalam siklus (baris mingguan). */
+  minggu?: number;
   hari?: string;
   kode_toko: string;
   nama_toko?: string;

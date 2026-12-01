@@ -5,6 +5,7 @@
 import * as XLSX from 'xlsx';
 import { normalizeBulan, normalizeDate } from './dates';
 import { kunciTarget } from './target';
+import { indeksHari, NAMA_HARI_PJP, SIKLUS_MINGGU } from './pjp';
 import { normKode } from './billing';
 import type { AvgOrder, TargetSales, DataSet, Faktur, HistoriSales, Kunjungan, MasterToko, MslListing, OrderRule, PriceList, Produk } from './types';
 
@@ -63,8 +64,9 @@ export const SKEMA: Record<TipeData, { sheet: string; kolom: Kolom[] }> = {
     kolom: [
       { nama: 'kode_salesman', jenis: 'string', wajib: true, alias: ['kode_sales', 'kd_salesman', 'salesman_code'] },
       { nama: 'nama_salesman', jenis: 'string', wajib: true, alias: ['salesman', 'nama_sales', 'sales'] },
-      { nama: 'tanggal_kunjungan', jenis: 'date', wajib: true, alias: ['tanggal', 'tgl_kunjungan', 'tgl', 'visit_date', 'date'] },
-      { nama: 'hari', jenis: 'string', wajib: false },
+      { nama: 'tanggal_kunjungan', jenis: 'date', wajib: false, alias: ['tanggal', 'tgl_kunjungan', 'tgl', 'visit_date', 'date'] },
+      { nama: 'minggu', jenis: 'int', wajib: false, alias: ['week', 'pekan', 'minggu_ke'] },
+      { nama: 'hari', jenis: 'string', wajib: false, alias: ['day'] },
       { nama: 'kode_toko', jenis: 'string', wajib: true, alias: ['outlet', 'kode_outlet', 'no_outlet', 'cust_code', 'cust_code1', 'customer'] },
       { nama: 'nama_toko', jenis: 'string', wajib: false, alias: ['nama_outlet', 'cust_name', 'outlet_name'] },
       { nama: 'urutan', jenis: 'int', wajib: false, alias: ['no', 'rute', 'urut', 'seq'] },
@@ -429,6 +431,18 @@ function parseRows<T>(tipe: TipeData, header: unknown[], rows: Rows, peta?: Peta
       if (!tb) alasan.push(`Tipe bayar harus TUNAI atau KREDIT, bukan ${kutip(obj.tipe_bayar)}`);
       else obj.tipe_bayar = tb;
     }
+    // PJP: bertanggal, atau mingguan (minggu 1–4 + hari) yang berulang tiap siklus.
+    if (tipe === 'pjp' && !alasan.length && !('tanggal_kunjungan' in obj)) {
+      const hari = indeksHari(obj.hari);
+      const minggu = obj.minggu as number | undefined;
+      if (minggu === undefined && obj.hari === undefined) alasan.push('Isi minggu (1–4) + hari, atau tanggal kunjungan');
+      else {
+        if (minggu === undefined || minggu < 1 || minggu > SIKLUS_MINGGU) alasan.push(`Minggu harus 1–${SIKLUS_MINGGU}`);
+        if (hari === null) alasan.push(`Hari harus Senin–Minggu atau 1–7, bukan ${kutip(obj.hari ?? '')}`);
+        else obj.hari = NAMA_HARI_PJP[hari];
+        obj.tanggal_kunjungan = '';
+      }
+    }
     if (tipe === 'rovi' && 'divisi' in obj) obj.divisi = String(obj.divisi).trim().toUpperCase();
     if (tipe === 'rules' && !alasan.length && (obj.moq as number) < 1) alasan.push('MOQ minimal 1');
     if (tipe === 'rules' && !alasan.length && obj.kelipatan !== undefined && (obj.kelipatan as number) < 1)
@@ -526,6 +540,9 @@ const FORMAT_KHUSUS: Record<string, string> = {
   divisi: 'Teks (principal / divisi, mis. DNE, CBN, MRS, NPP)',
   moq: 'Angka bulat ≥ 1',
   rpp13: 'Angka bulat (boleh negatif)',
+  tanggal_kunjungan: 'Kosongkan untuk PJP mingguan. Diisi hanya untuk jadwal sekali pada tanggal tertentu',
+  minggu: 'PJP mingguan: 1–4 (siklus berulang)',
+  hari: 'PJP mingguan: Senin–Minggu atau 1–7',
 };
 
 /** Baris data (objek) → baris sheet sesuai urutan kolom skema; boolean → YA/TIDAK. */

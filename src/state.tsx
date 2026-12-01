@@ -3,6 +3,8 @@ import { indexFaktur, indexMaster, normKode, type FakturIndex } from './lib/bill
 import { applyPenagihan } from './lib/collection';
 import { indexMsl, indexTransaksi, type IndexTransaksi } from './lib/msl';
 import { barisRealisasi, indexTargetSales, type IndexTargetSales } from './lib/target';
+import { bentangPjp } from './lib/pjp';
+import { addDays, todayJakarta } from './lib/dates';
 import { gabungProduk, indexAvgOrder, type ProdukLengkap } from './lib/order';
 import { bacaDataSet, bacaWorkbook, SEMUA_TIPE, type TipeData } from './lib/parse';
 import { ambilData, ambilMeta, bandingVersi, hapusData, RemoteError, simpanData, ubahBaris as ubahBarisServer, type MetaServer, type OpBaris } from './lib/remote';
@@ -36,8 +38,8 @@ import type {
 } from './lib/types';
 import { selesaikan, tandaiLangkah, type ReasonKunjungan } from './lib/visit';
 
-/** Tanggal default demo (data dummy minggu 9–14 Nov 2026). */
-export const DEFAULT_DATE = '2026-11-09';
+/** Tanggal default = hari ini (WIB). */
+export const DEFAULT_DATE = todayJakarta();
 const DUMMY_URL = `${import.meta.env.BASE_URL}Dummy_ROVI_PJP.xlsx`;
 const KEY_META = 'svdi-v2-meta';
 const KEY_DATA = (t: TipeData) => `svdi-v2-data-${t}`;
@@ -721,9 +723,12 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     [updateAkt],
   );
 
+  // PJP mingguan dibentangkan ke tanggal: 13 bulan ke belakang (resume) s.d. 4 bulan ke depan.
+  const pjp = useMemo(() => bentangPjp(raw.pjp, addDays(todayJakarta(), -400), addDays(todayJakarta(), 120)), [raw.pjp]);
+
   const lingkupKey = lingkup ? lingkup.map(normKode).join('|') : null;
   const derived = useMemo(() => {
-    const data: DataSet = { ...raw, rovi: applyPenagihan(raw.rovi, aktivitas.penagihan, aktivitas.retur) };
+    const data: DataSet = { ...raw, pjp, rovi: applyPenagihan(raw.rovi, aktivitas.penagihan, aktivitas.retur) };
     const chToko = new Map<string, Channel>();
     for (const m of data.master) chToko.set(normKode(m.kode_toko), m.channel === 'MT' ? 'MT' : 'GT');
     const channelToko = (k: string): Channel => chToko.get(normKode(k)) ?? 'GT';
@@ -747,7 +752,7 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
       mslIdx: indexMsl(data.msl),
       avgIdx: indexAvgOrder(data.avgorder),
     };
-  }, [raw, aktivitas.penagihan, aktivitas.retur, lingkupKey]);
+  }, [raw, pjp, aktivitas.penagihan, aktivitas.retur, lingkupKey]);
 
   const targetSales = useMemo(
     () => indexTargetSales(raw.target, raw.master, barisRealisasi(aktivitas.po, realisasiLain, lingkupKey ? lingkupKey.split('|') : null)),

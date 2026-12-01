@@ -189,7 +189,7 @@ const namaFile = (s: string) => s.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/
 
 function UploadCard({ kartu }: { kartu: Kartu }) {
   const { tipe, channel } = kartu;
-  const { data, raw, updatedAt, sumber, versi, replace } = useData();
+  const { raw, updatedAt, sumber, versi, replace } = useData();
   const izinUpload = useIzin('data.upload').tambah;
   const [menyimpan, setMenyimpan] = useState(false);
   const toast = useToast();
@@ -314,7 +314,7 @@ function UploadCard({ kartu }: { kartu: Kartu }) {
       </div>
       <div className="mt-3 flex items-baseline justify-between text-xs text-slate-500">
         <span>
-          <span className="font-semibold tabular text-slate-800">{(tipe === 'master' || tipe === 'pjp') && channel ? hitungSegmen(data, tipe, channel).toLocaleString('id-ID') : data[tipe].length.toLocaleString('id-ID')}</span> baris
+          <span className="font-semibold tabular text-slate-800">{(tipe === 'master' || tipe === 'pjp') && channel ? hitungSegmen(raw, tipe, channel).toLocaleString('id-ID') : raw[tipe].length.toLocaleString('id-ID')}</span> baris
         </span>
         <span>Diperbarui {formatTimestamp(updatedAt[tipe])}</span>
       </div>

@@ -20,8 +20,8 @@ export interface JenisData {
 export const JENIS_DATA: JenisData[] = [
   { id: 'store-gt', tipe: 'master', channel: 'GT', nama: 'Data Store GT', menu: 'Store GT', desc: 'Toko GT: salesman, bill address 1–4, TUNAI/KREDIT, TOP, limit, RPP13, blokir. Toko MT tidak tersentuh.' },
   { id: 'store-mt', tipe: 'master', channel: 'MT', nama: 'Data Store MT', menu: 'Store MT', desc: 'Outlet MT: salesman, alamat, cust group. Toko GT tidak tersentuh.' },
-  { id: 'pjp-gt', tipe: 'pjp', channel: 'GT', nama: 'Data PJP Sales GT', menu: 'PJP Sales GT', desc: 'Jadwal kunjungan ke toko GT per tanggal. PJP MT tidak tersentuh.' },
-  { id: 'pjp-mt', tipe: 'pjp', channel: 'MT', nama: 'Data PJP Sales MT', menu: 'PJP Sales MT', desc: 'Jadwal kunjungan ke outlet MT per tanggal. PJP GT tidak tersentuh.' },
+  { id: 'pjp-gt', tipe: 'pjp', channel: 'GT', nama: 'Data PJP Sales GT', menu: 'PJP Sales GT', desc: 'Jadwal toko GT per minggu (1–4) + hari, berulang mengikuti kalender. PJP MT tidak tersentuh.' },
+  { id: 'pjp-mt', tipe: 'pjp', channel: 'MT', nama: 'Data PJP Sales MT', menu: 'PJP Sales MT', desc: 'Jadwal outlet MT per minggu (1–4) + hari, berulang mengikuti kalender. PJP GT tidak tersentuh.' },
   { id: 'tagihan', tipe: 'rovi', nama: 'Data Tagihan (DI AWAL / ROVI)', menu: 'Tagihan (ROVI)', desc: 'AR awal: faktur, divisi (DNE/CBN/MRS/NPP), sisa tagihan per toko' },
   { id: 'sku', tipe: 'produk', nama: 'Data SKU', menu: 'SKU', desc: 'Kode SKU, nama (new material), principal, sub brand, harga dasar, status aktif' },
   { id: 'moq-gt', tipe: 'rules', nama: 'Data MOQ GT', menu: 'MOQ GT', desc: 'Satuan, MOQ per item (flag), isi per karton (CAR) — khusus GT' },
@@ -64,7 +64,7 @@ export function kunciBaris(tipe: TipeData, r: Record<string, unknown>): string |
     case 'target':
       return kunciTarget(String(r.customer_group ?? ''), String(r.kode_sku ?? ''), String(r.periode ?? ''));
     case 'pjp':
-      return `${k(r.kode_salesman)}|${String(r.tanggal_kunjungan)}|${k(r.kode_toko)}`;
+      return `${k(r.kode_salesman)}|${r.tanggal_kunjungan || `M${r.minggu}-${k(r.hari)}`}|${k(r.kode_toko)}`;
     default:
       return null;
   }
@@ -85,7 +85,7 @@ export function cekDuplikat(tipe: TipeData, rows: Record<string, unknown>[], bar
     msl: 'Kombinasi toko + SKU',
     avgorder: 'Kombinasi toko + SKU',
     target: 'Kombinasi group + SKU + periode',
-    pjp: 'Kunjungan salesman + tanggal + toko',
+    pjp: 'Kunjungan salesman + jadwal + toko',
   };
   return `${label[tipe] ?? 'Data'} sudah ada (baris ${i + 1}).`;
 }
