@@ -190,6 +190,30 @@ describe('RBAC & lingkup', () => {
     expect((await yudha('/api/data/rules', 'PUT', [])).status).toBe(403);
   });
 
+  it('akun sales dibuat manual dengan kode baru: huruf besar, format dijaga, duplikat ditolak, bisa login', async () => {
+    const { admin, perangkat } = await siap();
+    const buat = (kode_salesman: string, nama = 'Sales Baru') => admin('/api/pengguna', 'POST', { nama, kode_salesman, peran_id: 'sales_mt' });
+    const r = await buat(' slsm99 ');
+    expect(r.status).toBe(200);
+    expect(r.body.data.pengguna).toMatchObject({ kode_salesman: 'SLSM99', peran_id: 'sales_mt', wajib_ganti: true });
+    expect(r.body.data.sandi).toMatch(/^\d{6}$/);
+
+    expect((await buat('SLSM99')).body.error).toMatch(/sudah punya akun/);
+    expect((await buat('slsm99')).body.error).toMatch(/sudah punya akun/);
+    for (const salah of ['AB CD', 'A/B', '-A', 'X'.repeat(21), '']) expect((await buat(salah)).status, salah).toBe(400);
+    expect((await buat('AB CD')).body.error).toMatch(/Kode SR hanya huruf/);
+    for (const lama of ['000024', 'SLSM01', '001', 'A.1_b-2']) expect((await buat(lama)).status, lama).toBe(200);
+
+    const hp = perangkat();
+    const l = await hp('/api/auth/login', 'POST', { kode_salesman: 'slsm99', pin: r.body.data.sandi });
+    expect(l.body.data).toMatchObject({ lingkup: ['SLSM99'], peran: { id: 'sales_mt' } });
+
+    // Ubah kode: format dicek; kode lama yang sudah ada tidak dipermasalahkan.
+    const id = r.body.data.pengguna.id;
+    expect((await admin(`/api/pengguna/${id}`, 'PUT', { kode_salesman: 'bad code' })).status).toBe(400);
+    expect((await admin(`/api/pengguna/${id}`, 'PUT', { kode_salesman: 'slsm98' })).body.data.kode_salesman).toBe('SLSM98');
+  });
+
   it('nonaktifkan → sesi dicabut; reset PIN → wajib ganti; Super Admin terakhir tidak bisa dihapus; peran sistem terkunci', async () => {
     const { admin, perangkat, auth } = await siap();
     const m = await admin('/api/pengguna/massal', 'POST', { salesmen: [{ kode: '000033', nama: 'Yudha' }] });

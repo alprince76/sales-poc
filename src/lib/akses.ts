@@ -57,6 +57,10 @@ export type Izin = Record<string, Partial<Record<Aksi, boolean>>>;
 
 export const ID_SUPER_ADMIN = 'super_admin';
 
+/** Kode SR: huruf/angka, boleh . _ - di dalam, maks. 20 karakter (dinormalisasi huruf besar). */
+export const kodeSRValid = (k: string) => /^[A-Z0-9][A-Z0-9._-]{0,19}$/.test(k.trim().toUpperCase());
+export const PESAN_KODE_SR = 'Kode SR hanya huruf, angka, titik, strip, atau garis bawah (maks. 20 karakter).';
+
 /** Semua menu & aksi (dipakai Super Admin). */
 export function izinPenuh(): Izin {
   return Object.fromEntries(MENU.map((m) => [m.id, Object.fromEntries(m.aksi.map((a) => [a, true]))]));

@@ -11,7 +11,7 @@
  */
 import { createHash, randomBytes, randomInt, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
-import { boleh, ID_SUPER_ADMIN, izinPenuh, normalIzin, peranBawaan, type Aksi, type Izin, type PeranDef } from '../../src/lib/akses';
+import { boleh, ID_SUPER_ADMIN, izinPenuh, kodeSRValid, normalIzin, PESAN_KODE_SR, peranBawaan, type Aksi, type Izin, type PeranDef } from '../../src/lib/akses';
 
 // ───────────── Tipe ─────────────
 export interface Pengguna {
@@ -664,6 +664,7 @@ export async function handleAuth(req: Request, store: AuthStore | null): Promise
         login_terakhir: null,
       };
       if (!p.nama) return gagal(400, 'Nama wajib diisi.');
+      if (p.kode_salesman && !kodeSRValid(p.kode_salesman)) return gagal(400, PESAN_KODE_SR);
       if (!p.email === !p.kode_salesman) return gagal(400, 'Isi email (akun admin) atau kode SR (akun sales), salah satu.');
       if (p.email && !/^[^\s@]+@[^\s@]+$/.test(p.email)) return gagal(400, 'Format email tidak valid.');
       if (!(await peranAda(p.peran_id))) return gagal(400, 'Pilih peran.');
@@ -699,6 +700,7 @@ export async function handleAuth(req: Request, store: AuthStore | null): Promise
         aktif: b?.aktif ?? ada.aktif,
       };
       if (!p.email === !p.kode_salesman) return gagal(400, 'Isi email (akun admin) atau kode SR (akun sales), salah satu.');
+      if (p.kode_salesman && p.kode_salesman !== ada.kode_salesman && !kodeSRValid(p.kode_salesman)) return gagal(400, PESAN_KODE_SR);
       if (!(await peranAda(p.peran_id))) return gagal(400, 'Pilih peran.');
       if (p.peran_id === ID_SUPER_ADMIN && sesi!.peran.id !== ID_SUPER_ADMIN) return DITOLAK();
       if (p.id === sesi!.pengguna.id && (!p.aktif || p.peran_id !== ada.peran_id)) return gagal(400, 'Tidak bisa menonaktifkan atau mengganti peran akun sendiri.');

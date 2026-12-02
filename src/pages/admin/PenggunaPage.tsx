@@ -1,10 +1,10 @@
 /** Pengguna: akun admin (email) & sales (kode SR + PIN), peran, lingkup salesman, reset sandi, buat akun massal, log aktivitas. */
 import { Copy, Download, KeyRound, Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { api, useAuth, useIzin, type PenggunaSesi } from '../../auth';
 import { Badge, Button, Card, cn, EmptyState, Field, IconButton, Input, Segmented, Select, Sheet, useToast } from '../../components/ui';
-import { ID_SUPER_ADMIN, type PeranDef } from '../../lib/akses';
+import { ID_SUPER_ADMIN, kodeSRValid, PESAN_KODE_SR, type PeranDef } from '../../lib/akses';
 import { formatTimestamp, useData } from '../../state';
 import { AdminPage } from './AdminLayout';
 
@@ -87,7 +87,8 @@ export function PenggunaPage() {
     };
     if (!body.nama) return setErr('Nama wajib diisi.');
     if (draf.jenis === 'admin' && !body.email) return setErr('Email wajib diisi untuk akun admin.');
-    if (draf.jenis === 'sales' && !body.kode_salesman) return setErr('Pilih kode SR.');
+    if (draf.jenis === 'sales' && !body.kode_salesman) return setErr('Isi kode SR.');
+    if (draf.jenis === 'sales' && !kodeSRValid(body.kode_salesman!)) return setErr(PESAN_KODE_SR);
     if (draf.jenis === 'admin' && draf.sebagian && !draf.lingkup.length) return setErr('Pilih minimal 1 salesman, atau centang "Semua salesman".');
     setJalan(true);
     try {
@@ -377,10 +378,15 @@ function FormPengguna({
 }) {
   const set = (p: Partial<Draf>) => setDraf({ ...draf, ...p });
   const [cari, setCari] = useState('');
-  const pilihSR = (kode: string) => {
+  // Kode SR boleh diketik bebas; yang cocok dengan salesman di Store/PJP mengisi nama + peran otomatis.
+  const daftarId = useId();
+  const pilihSR = (teks: string) => {
+    const kode = teks.trim().toUpperCase();
     const s = salesmen.find((x) => x.kode === kode);
     set({ kode_salesman: kode, nama: draf.nama || s?.nama || '', peran_id: s ? (s.channel === 'MT' ? 'sales_mt' : 'sales_gt') : draf.peran_id });
   };
+  const kodeBaru = draf.jenis === 'sales' && !!draf.kode_salesman && !salesmen.some((x) => x.kode === draf.kode_salesman.trim().toUpperCase());
+  const kodeSalah = kodeBaru && !kodeSRValid(draf.kode_salesman);
   const daftarSR = salesmen.filter((s) => !cari || `${s.kode} ${s.nama}`.toLowerCase().includes(cari.toLowerCase()));
   const semua = !draf.sebagian;
   return (
@@ -404,15 +410,19 @@ function FormPengguna({
         </Field>
       )}
       {draf.jenis === 'sales' ? (
-        <Field label="Kode SR" hint="Salesman login dengan kode ini + PIN 6 angka.">
-          <Select label="Kode SR" value={draf.kode_salesman} onChange={pilihSR} className="w-full">
-            <option value="">Pilih salesman…</option>
+        <Field
+          label="Kode SR"
+          error={kodeSalah ? PESAN_KODE_SR : null}
+          hint={kodeBaru ? 'Kode baru: isi nama dan pilih peran Sales GT atau Sales MT. Salesman baru melihat toko dan rute setelah Store/PJP di-upload dengan kode ini.' : 'Salesman login dengan kode ini + PIN 6 angka. Ketik kode baru, atau pilih dari daftar.'}
+        >
+          <Input aria-label="Kode SR" list={daftarId} value={draf.kode_salesman} onChange={(e) => pilihSR(e.target.value)} placeholder="Ketik kode SR baru atau pilih dari daftar" autoCapitalize="characters" autoComplete="off" maxLength={20} className="w-full font-mono" />
+          <datalist id={daftarId}>
             {salesmen.map((s) => (
               <option key={s.kode} value={s.kode}>
-                {s.kode} · {s.nama} ({s.channel})
+                {s.nama} ({s.channel})
               </option>
             ))}
-          </Select>
+          </datalist>
         </Field>
       ) : (
         <Field label="Email" hint="Dipakai untuk login.">
@@ -422,7 +432,7 @@ function FormPengguna({
       <Field label="Nama">
         <Input aria-label="Nama" value={draf.nama} onChange={(e) => set({ nama: e.target.value })} />
       </Field>
-      <Field label="Peran" hint={sendiri ? 'Peran akun sendiri tidak bisa diganti.' : undefined}>
+      <Field label="Peran" hint={sendiri ? 'Peran akun sendiri tidak bisa diganti.' : kodeBaru ? 'Pilih Sales GT atau Sales MT sesuai channel salesman.' : undefined}>
         <Select label="Peran" value={draf.peran_id} onChange={(peran_id) => set({ peran_id })} className={cn('w-full', sendiri && 'pointer-events-none opacity-60')}>
           {peran.map((p) => (
             <option key={p.id} value={p.id}>
