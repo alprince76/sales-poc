@@ -1,6 +1,7 @@
 /**
  * Aplikasi MT: Must Stock List (MSL) & warning SKU untransacted.
  * Warning menyala untuk SKU **listed** yang tidak ada transaksi > 30 hari (atau belum pernah order).
+ * Progres bulanan (`bulanIni`) terpisah: SKU listed yang sudah transaksi di bulan kalender tanggal D; mulai 0 tiap tanggal 1.
  * Dinamis: PO yang disubmit di aplikasi ikut dihitung sebagai transaksi → warning langsung hilang.
  */
 import { normKode } from './billing';
@@ -23,6 +24,8 @@ export interface SkuMSL extends ProdukLengkap {
   warning: WarningMSL;
   /** SKU ada di keranjang PO saat ini. */
   diPO: boolean;
+  /** Sudah transaksi di bulan kalender D (atau ada di keranjang PO). Tidak terpengaruh batas 30 hari. */
+  bulanIni: boolean;
 }
 
 /** Index transaksi per toko: kode_toko → (kode_sku → daftar tanggal). Histori + PO aplikasi. */
@@ -106,7 +109,8 @@ export function daftarSkuMSL(ctx: KonteksMSL, kodeToko: string, D: ISODate, kera
     const hariSejak = lo ? diffDays(D, lo) : null;
     const warningAwal = nilaiWarning(isListed, hariSejak);
     const diPO = (keranjang[p.kode_sku] ?? 0) > 0;
-    out.push({ ...p, listed: isListed, lastOrder: lo, hariSejak, warningAwal, warning: diPO ? null : warningAwal, diPO });
+    const bulanIni = diPO || (!!lo && lo.slice(0, 7) === D.slice(0, 7));
+    out.push({ ...p, listed: isListed, lastOrder: lo, hariSejak, warningAwal, warning: diPO ? null : warningAwal, diPO, bulanIni });
   }
   return out.sort(bandingSku);
 }
@@ -138,6 +142,10 @@ export interface Compliance {
   aktif: number;
   /** % SKU listed yang order ≤ 30 hari (0–100, dibulatkan). */
   persen: number;
+  /** SKU listed yang sudah transaksi di bulan kalender D. */
+  bulanIni: number;
+  /** % dari listed yang sudah transaksi bulan ini (0 bila tidak ada SKU listed). */
+  persenBulan: number;
 }
 
 /** `saat`: 'sesudah' (default) = memperhitungkan keranjang; 'sebelum' = kondisi sebelum PO. */
@@ -152,6 +160,8 @@ export function compliance(list: readonly SkuMSL[], saat: 'sebelum' | 'sesudah' 
     belumPernah: listed.filter((s) => w(s) === 'BELUM_PERNAH').length,
     aktif,
     persen: listed.length ? Math.round((aktif / listed.length) * 100) : 100,
+    bulanIni: listed.filter((s) => s.bulanIni).length,
+    persenBulan: listed.length ? Math.round((listed.filter((s) => s.bulanIni).length / listed.length) * 100) : 0,
   };
 }
 

@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Badge, Card, cn, EmptyState, Field, Input, ProgressBar, SectionTitle, Segmented, Select, SummaryCard } from '../../components/ui';
 import { normKode } from '../../lib/billing';
-import { formatTanggal } from '../../lib/dates';
+import { bulanDari, formatBulan, formatTanggal } from '../../lib/dates';
 import { formatRupiah } from '../../lib/format';
 import { compliance, daftarSkuMSL } from '../../lib/msl';
 import { formatJam, formatTimestamp, latestUpdate, useData } from '../../state';
@@ -82,6 +82,7 @@ export function MtRutePage() {
   const totWarning = rows.reduce((s, r) => s + r.warning, 0);
   const tokoWarning = rows.filter((r) => r.warning).length;
   const listed = rows.reduce((s, r) => s + r.listed, 0);
+  const totBulan = rows.reduce((s, r) => s + r.bulanIni, 0);
   const tampil = filter === 'warning' ? rows.filter((r) => r.warning) : rows;
 
   return (
@@ -113,6 +114,16 @@ export function MtRutePage() {
                 </span>
               </div>
               <ProgressBar value={listed - totWarning} max={listed} tone="green" />
+            </Card>
+            <Card className="p-3">
+              <div className="mb-2 flex items-center justify-between text-sm">
+                <span className="font-medium text-slate-700">Progres bulan ini · {formatBulan(bulanDari(D))}</span>
+                <span className="font-semibold tabular text-slate-900">
+                  {totBulan}/{listed} SKU
+                </span>
+              </div>
+              <ProgressBar value={totBulan} max={listed} tone="brand" />
+              <p className="mt-1.5 text-xs text-slate-500">SKU Listed yang sudah transaksi bulan ini. Mulai 0 lagi tiap tanggal 1.</p>
             </Card>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Segmented

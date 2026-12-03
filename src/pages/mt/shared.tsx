@@ -28,6 +28,8 @@ export interface BarisRuteMT {
   warning: number;
   listed: number;
   persen: number;
+  /** SKU listed yang sudah transaksi bulan ini (mulai 0 tiap tanggal 1). */
+  bulanIni: number;
   keranjang: number;
   poHariIni: number;
 }
@@ -51,6 +53,7 @@ export function useRuteMT(sales: string, D: ISODate, urutan: 'prioritas' | 'rute
           warning: c.warning,
           listed: c.listed,
           persen: c.persen,
+          bulanIni: c.bulanIni,
           keranjang: Object.keys(keranjang[kode] ?? {}).length,
           poHariIni: aktivitas.po.filter((x) => x.kode_toko === kode && x.tanggal === D).length,
         };

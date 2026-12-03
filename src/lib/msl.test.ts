@@ -83,12 +83,40 @@ describe('MSL: SKU Listing & Warning', () => {
       { principal: 'Huki', total: 1, listed: 1, warning: 1 },
       { principal: 'Yupi', total: 2, listed: 1, warning: 1 },
     ]);
-    expect(compliance(list)).toEqual({ listed: 4, warning: 3, belumPernah: 1, aktif: 1, persen: 25 });
+    // Tidak ada order di November (D = 9 Nov) → progres bulan ini 0, walau 1 SKU masih aman di batas 30 hari.
+    expect(compliance(list)).toEqual({ listed: 4, warning: 3, belumPernah: 1, aktif: 1, persen: 25, bulanIni: 0, persenBulan: 0 });
   });
 
   it('toko tanpa MSL & histori → daftar kosong, compliance 100%', () => {
     expect(daftarSkuMSL(ctx(), 'MT999', D)).toEqual([]);
     expect(compliance([]).persen).toBe(100);
+  });
+});
+
+describe('MSL: progres bulan kalender', () => {
+  // Listed aktif di MT001: DAN-1, DAN-2, YUP-1, HUK-1 (DAN-3 nonaktif, YUP-2 tidak listed).
+  const hitung = (histori: HistoriSales[], hari: string, keranjang: Record<string, number> = {}) =>
+    daftarSkuMSL({ produk, mslIdx: indexMsl(msl), trxIdx: indexTransaksi(histori) }, 'MT001', hari, keranjang);
+  const order = (tgl: string, sku = 'DAN-2'): HistoriSales => ({ kode_toko: 'MT001', kode_sku: sku, tanggal_po: tgl, qty: 1 });
+
+  it('order 30 Nov dihitung di November; di 1 Des progres mulai 0 tetapi warning 30 hari tetap aman', () => {
+    expect(compliance(hitung([order('2026-11-30')], '2026-11-30')).bulanIni).toBe(1);
+    const des = hitung([order('2026-11-30')], '2026-12-01');
+    expect(compliance(des).bulanIni).toBe(0);
+    expect(compliance(des).persenBulan).toBe(0);
+    expect(des.find((s) => s.kode_sku === 'DAN-2')).toMatchObject({ hariSejak: 1, warning: null, bulanIni: false });
+  });
+
+  it('order tanggal 1 langsung dihitung; bulan sama beda tahun tidak tercampur', () => {
+    expect(compliance(hitung([order('2026-12-01')], '2026-12-01')).bulanIni).toBe(1);
+    expect(compliance(hitung([order('2025-12-05')], '2026-12-01')).bulanIni).toBe(0);
+  });
+
+  it('keranjang PO ikut dihitung; hanya SKU listed yang masuk hitungan', () => {
+    expect(compliance(hitung([], '2026-12-01', { 'HUK-1': 2 })).bulanIni).toBe(1);
+    // YUP-2 tidak listed, jadi tidak menambah progres walau diorder bulan ini.
+    expect(compliance(hitung([order('2026-12-01', 'YUP-2')], '2026-12-01')).bulanIni).toBe(0);
+    expect(compliance(hitung([], '2026-12-01')).listed).toBe(4);
   });
 });
 
