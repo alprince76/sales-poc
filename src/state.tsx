@@ -4,6 +4,7 @@ import { applyPenagihan } from './lib/collection';
 import { indexMsl, indexTransaksi, type IndexTransaksi } from './lib/msl';
 import { barisRealisasi, indexTargetSales, type IndexTargetSales } from './lib/target';
 import { bentangPjp } from './lib/pjp';
+import { cacheCocok } from './lib/cache';
 import { addDays, todayJakarta } from './lib/dates';
 import { gabungProduk, indexAvgOrder, type ProdukLengkap } from './lib/order';
 import { bacaDataSet, bacaWorkbook, SEMUA_TIPE, type TipeData } from './lib/parse';
@@ -171,6 +172,8 @@ interface Ctx {
   sinkron: () => Promise<void>;
   /** True bila sebagian data upload tidak muat di localStorage (hanya di memory). */
   storageWarning: boolean;
+  /** Jumlah baris di server per jenis data (untuk membandingkan dengan yang termuat). */
+  jumlahServer: Partial<Record<TipeData, number>>;
   fakturIdx: FakturIndex;
   masterIdx: Map<string, MasterToko>;
   /** Produk dengan harga GT (Price List GT → Master SKU). */
@@ -245,6 +248,8 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
   const [status, setStatus] = useState<Ctx['status']>('loading');
   const [error, setError] = useState<string | null>(null);
   const [storageWarning, setStorageWarning] = useState(false);
+  /** Jumlah baris tiap jenis data di server (dari /api/data/meta terakhir). */
+  const [srvJumlah, setSrvJumlah] = useState<Partial<Record<TipeData, number>>>({});
   const [koneksi, setKoneksi] = useState<Koneksi>('cek');
   const [infoKoneksi, setInfoKoneksi] = useState<string | null>(null);
   const [pembaruan, setPembaruan] = useState<Ctx['pembaruan']>(null);
@@ -262,13 +267,18 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     lsSet(KEY_META, nm);
   }, []);
   const cache = useCallback((t: TipeData, rows: unknown[]) => {
-    if (!lsSet(KEY_DATA(t), rows)) setStorageWarning(true);
+    if (!lsSet(KEY_DATA(t), rows)) {
+      // Penuh: buang salinan lama supaya tidak ada isi usang yang tertinggal dengan versi baru di catatan.
+      lsDel(KEY_DATA(t));
+      setStorageWarning(true);
+    }
   }, []);
 
   /** Meta server, atau null (mode lokal) + catat alasannya. */
   const cekServer = useCallback(async (): Promise<MetaServer | null> => {
     try {
       const srv = await ambilMeta();
+      setSrvJumlah(Object.fromEntries(Object.entries(srv).map(([k, v]) => [k, v?.jumlah])) as Partial<Record<TipeData, number>>);
       setKoneksi('server');
       setInfoKoneksi(null);
       return srv;
@@ -293,7 +303,8 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
           SEMUA_TIPE.map(async (t) => {
             const s = srv?.[t];
             if (s) {
-              let rows = m.sumber[t] === 'server' && m.version[t] === s.version ? lsGet<unknown[]>(KEY_DATA(t)) : null;
+              // Salinan di browser dipakai hanya bila versi DAN jumlah barisnya cocok dengan server.
+              let rows = m.sumber[t] === 'server' && m.version[t] === s.version ? cacheCocok(lsGet<unknown[]>(KEY_DATA(t)), s.jumlah) : null;
               if (!rows) {
                 try {
                   rows = await ambilData(t);
@@ -430,8 +441,15 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
       if (koneksiRef.current === 'server') {
         let info;
         const m0 = metaRef.current;
-        const base = opsi?.hanyaBilaKosong ? 0 : opsi?.gabung ? (m0.sumber[tipe] === 'server' ? (m0.version[tipe] ?? 0) : 0) : undefined;
+        let base = opsi?.hanyaBilaKosong ? 0 : opsi?.gabung ? (m0.sumber[tipe] === 'server' ? (m0.version[tipe] ?? 0) : 0) : undefined;
         try {
+          if (opsi?.gabung && !opsi.hanyaBilaKosong) {
+            // Tambah & perbarui: pembanding selalu data terbaru di server, bukan salinan di browser yang bisa usang.
+            const srv = await ambilMeta();
+            const terbaru = srv[tipe] ? await ambilData(tipe) : [];
+            rows = opsi.gabung(terbaru as DataSet[typeof tipe]);
+            base = srv[tipe]?.version ?? 0;
+          }
           info = await simpanData(tipe, rows, fetch, base);
         } catch (e) {
           if (!(e instanceof RemoteError && e.status === 409)) throw e;
@@ -781,6 +799,7 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     pembaruan,
     sinkron,
     storageWarning,
+    jumlahServer: srvJumlah,
     aktivitas,
     replace,
     resetDummy,

@@ -189,7 +189,7 @@ const namaFile = (s: string) => s.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/
 
 function UploadCard({ kartu }: { kartu: Kartu }) {
   const { tipe, channel } = kartu;
-  const { raw, updatedAt, sumber, versi, replace } = useData();
+  const { raw, updatedAt, sumber, versi, replace, jumlahServer } = useData();
   const izinUpload = useIzin('data.upload').tambah;
   const [menyimpan, setMenyimpan] = useState(false);
   const toast = useToast();
@@ -318,6 +318,11 @@ function UploadCard({ kartu }: { kartu: Kartu }) {
         </span>
         <span>Diperbarui {formatTimestamp(updatedAt[tipe])}</span>
       </div>
+      {sumber[tipe] === 'server' && jumlahServer[tipe] !== undefined && jumlahServer[tipe] !== raw[tipe].length && (
+        <p role="alert" className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+          Di server <b>{jumlahServer[tipe]!.toLocaleString('id-ID')}</b> baris, tetapi yang termuat di browser ini <b>{raw[tipe].length.toLocaleString('id-ID')}</b>. Muat ulang halaman; jangan upload "tambah &amp; perbarui" sebelum angkanya sama.
+        </p>
+      )}
 
       {izinUpload && (
       <label
