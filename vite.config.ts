@@ -71,6 +71,8 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), apiData(env)],
     test: {
       environment: 'node',
+      // Tes login memakai hashing password (scrypt); saat banyak tes jalan bersamaan 5 detik bisa terlewati.
+      testTimeout: 20_000,
       include: ['src/**/*.test.ts', 'netlify/**/*.test.ts', 'worker/**/*.test.ts'],
     },
   };
