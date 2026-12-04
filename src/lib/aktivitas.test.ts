@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { sesiUji } from '../../netlify/lib/auth';
 const SA = sesiUji();
-import { handleAktivitas, memoryAktStore } from '../../netlify/lib/aktivitas';
+import { handleAktivitas, memoryAktStore, perubahanArsip } from '../../netlify/lib/aktivitas';
+import { arsipkanPO, poAktif, pulihkanPO } from './arsip';
 import {
   bedaAkt,
   buangTerkirim,
@@ -196,6 +197,76 @@ describe('reset progres SKU Listed (MT)', () => {
     expect((await kirim([{ jenis: 'resetprogres', id: 'a', data: reset }])).status).toBe(200);
     expect((await kirim([{ jenis: 'resetprogres', id: 'b', data: { ...reset, id: 'b', kode_salesman: '000024' } }])).status).toBe(403);
     expect((await kirim([{ jenis: 'resetprogres', id: 'a', data: { _hapus: true, kode_salesman: '000024' } }])).status).toBe(403);
+  });
+});
+
+describe('arsip PO oleh admin', () => {
+  const izinHapus = { 'ops.po': { lihat: true, hapus: true } };
+  const kirimPO = (store: ReturnType<typeof memoryAktStore>, sesi: ReturnType<typeof sesiUji>, items: { jenis: string; id: string; data: unknown }[]) =>
+    handleAktivitas(new Request('http://x/api/aktivitas', { method: 'POST', body: JSON.stringify({ items }) }), store, sesi);
+
+  it('PO diarsipkan admin hilang dari daftar aktif di perangkat lain; dipulihkan → kembali', async () => {
+    const store = memoryAktStore();
+    const api: typeof fetch = async (i, o) => handleAktivitas(new Request(`http://x${String(i)}`, o), store, SA);
+    const hp = perangkat(api);
+    const admin = perangkat(api);
+    hp.ubah((a) => ({ ...a, po: [po('p1', 'PO/2026/11/000033-0001'), po('p2', 'PO/2026/11/000033-0002')] }));
+    await hp.sinkron();
+    await admin.sinkron();
+    admin.ubah((a) => ({ ...a, po: arsipkanPO(a.po, new Set(['p1']), 'Admin', new Date().toISOString()) }));
+    await admin.sinkron();
+    await hp.sinkron();
+    expect(poAktif(hp.akt.po).map((p) => p.id)).toEqual(['p2']);
+    expect(hp.akt.po.find((p) => p.id === 'p1')?.dihapus?.oleh).toBe('Admin');
+    admin.ubah((a) => ({ ...a, po: pulihkanPO(a.po, new Set(['p1']), 'Admin', new Date().toISOString()) }));
+    await admin.sinkron();
+    await hp.sinkron();
+    expect(poAktif(hp.akt.po).map((p) => p.id).sort()).toEqual(['p1', 'p2']);
+  });
+
+  it('akun dengan hak Hapus di Purchase Order boleh mengirim perubahan PO; tanpa hak ditolak; campuran jenis lain ditolak', async () => {
+    const store = memoryAktStore();
+    const admin = sesiUji({ peran: 'admin_po', izin: izinHapus, lingkup: null });
+    const tanpa = sesiUji({ peran: 'spv', izin: { 'ops.po': { lihat: true } }, lingkup: null });
+    const item = { jenis: 'po', id: 'p1', data: po('p1', 'PO/1') };
+    expect((await kirimPO(store, admin, [item])).status).toBe(200);
+    expect((await kirimPO(store, tanpa, [item])).status).toBe(403);
+    expect((await kirimPO(store, admin, [item, { jenis: 'stok', id: 's1', data: { kode_salesman: '000033' } }])).status).toBe(403);
+  });
+
+  it('admin dengan lingkup terbatas tidak bisa mengubah PO salesman di luar lingkupnya', async () => {
+    const store = memoryAktStore();
+    const admin = sesiUji({ peran: 'admin_po', izin: izinHapus, lingkup: ['000024'] });
+    expect((await kirimPO(store, admin, [{ jenis: 'po', id: 'p1', data: po('p1', 'PO/1', '000033') }])).status).toBe(403);
+  });
+
+  it('arsip dan pemulihan dicatat di audit dengan nomor PO; kirim ulang lama tidak dicatat', async () => {
+    const store = memoryAktStore();
+    const log: { aksi: string; detail: unknown }[] = [];
+    const admin = { ...sesiUji({ peran: 'admin_po', izin: izinHapus, lingkup: null }), catat: async (aksi: string, _o: string, detail?: unknown) => void log.push({ aksi, detail }) };
+    const sekarang = new Date().toISOString();
+    const lama = '2020-01-01T00:00:00Z';
+    await kirimPO(store, admin, [
+      { jenis: 'po', id: 'a', data: { ...po('a', 'PO/A'), dihapus: { waktu: sekarang, oleh: 'X' } } },
+      { jenis: 'po', id: 'b', data: { ...po('b', 'PO/B'), dihapus: { waktu: lama, oleh: 'X' } } },
+      { jenis: 'po', id: 'c', data: { ...po('c', 'PO/C'), dipulihkan: { waktu: sekarang, oleh: 'X' } } },
+    ]);
+    expect(log).toEqual([
+      { aksi: 'arsip-po', detail: { jumlah: 1, no_po: ['PO/A'] } },
+      { aksi: 'pulihkan-po', detail: { jumlah: 1, no_po: ['PO/C'] } },
+    ]);
+    expect(perubahanArsip([{ jenis: 'penagihan', id: 'x', data: { dihapus: { waktu: sekarang } } }])).toEqual({ arsip: [], pulih: [] });
+  });
+
+  it('realisasi Target (lintas salesman) tidak menghitung PO arsip', async () => {
+    const store = memoryAktStore();
+    const isi = (id: string, sales: string, extra: object = {}) => ({
+      jenis: 'po' as const,
+      id,
+      data: { ...po(id, `PO/${id}`, sales), kode_toko: 'MARGA', items: [{ kode_sku: 'P42', nama_sku: 'P', divisi: 'X', satuan: 'Pcs', qty: 1, harga: 10, subtotal: 10 }], ...extra },
+    });
+    await store.kirim([isi('1', 'B'), isi('2', 'B', { dihapus: { waktu: 't', oleh: 'A' } }), isi('3', 'C')]);
+    expect(await store.realisasi(['A'])).toEqual([{ kode_toko: 'MARGA', bulan: '2026-11', kode_sku: 'P42', nilai: 20 }]);
   });
 });
 

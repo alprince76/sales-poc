@@ -9,6 +9,7 @@
  * `seq` naik setiap item ditulis, jadi perangkat cukup menarik yang berubah sejak terakhir.
  */
 import { neon } from '@neondatabase/serverless';
+import { boleh } from '../../src/lib/akses';
 import type { RealisasiRow } from '../../src/lib/types';
 import { BELUM_LOGIN, DITOLAK, tolak, type Sesi } from './auth';
 
@@ -63,7 +64,8 @@ export function memoryAktStore(): AktStore {
       const total = new Map<string, RealisasiRow>();
       for (const it of db.values()) {
         if (it.jenis !== 'po' || kecuali.includes(kodeSR(it.data))) continue;
-        const po = it.data as { kode_toko?: string; tanggal?: string; items?: { kode_sku: string; subtotal: number }[] };
+        const po = it.data as { kode_toko?: string; tanggal?: string; dihapus?: unknown; items?: { kode_sku: string; subtotal: number }[] };
+        if (po.dihapus) continue; // PO arsip tidak dihitung
         for (const i of po.items ?? []) {
           const kode_toko = String(po.kode_toko ?? '').toUpperCase();
           const bulan = String(po.tanggal ?? '').slice(0, 7);
@@ -123,7 +125,7 @@ export function neonAktStore(url: string): AktStore {
                upper(i.value->>'kode_sku') AS kode_sku, SUM((i.value->>'subtotal')::numeric) AS nilai
         FROM aktivitas a
         CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(a.data->'items') = 'array' THEN a.data->'items' ELSE '[]'::jsonb END) AS i(value)
-        WHERE a.jenis = 'po' AND NOT (upper(COALESCE(a.data->>'kode_salesman', '')) = ANY(${kecuali}::text[]))
+        WHERE a.jenis = 'po' AND a.data->'dihapus' IS NULL AND NOT (upper(COALESCE(a.data->>'kode_salesman', '')) = ANY(${kecuali}::text[]))
         GROUP BY 1, 2, 3`) as { kode_toko: string; bulan: string; kode_sku: string; nilai: string }[];
       return rows.map((r) => ({ ...r, nilai: angka(r.nilai) }));
     },
@@ -181,6 +183,22 @@ const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-cont
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: HEADERS });
 const gagal = (status: number, pesan: string) => json(status, { ok: false, error: pesan });
 
+/** Nomor PO yang baru saja diarsipkan / dipulihkan (beberapa menit terakhir) untuk catatan audit; kirim ulang massal tidak ikut dicatat. */
+export function perubahanArsip(items: ItemAkt[], sekarang = Date.now(), jendelaMs = 10 * 60_000): { arsip: string[]; pulih: string[] } {
+  const baru = (w: unknown) => typeof w === 'string' && sekarang - Date.parse(w) >= 0 && sekarang - Date.parse(w) <= jendelaMs;
+  const arsip: string[] = [];
+  const pulih: string[] = [];
+  for (const it of items) {
+    if (it.jenis !== 'po') continue;
+    const d = it.data as { no_po?: string; dihapus?: { waktu?: string }; dipulihkan?: { waktu?: string } };
+    const no = String(d.no_po ?? it.id);
+    if (d.dihapus) {
+      if (baru(d.dihapus.waktu)) arsip.push(no);
+    } else if (d.dipulihkan && baru(d.dipulihkan.waktu)) pulih.push(no);
+  }
+  return { arsip, pulih };
+}
+
 function itemValid(x: unknown): x is ItemAkt {
   if (typeof x !== 'object' || x === null) return false;
   const o = x as Record<string, unknown>;
@@ -217,11 +235,19 @@ export async function handleAktivitas(req: Request, store: AktStore | null, sesi
     const items = (body as { items?: unknown })?.items;
     if (!Array.isArray(items) || !items.every(itemValid)) return gagal(400, 'Format item aktivitas salah');
     if (items.length > 2000) return gagal(413, 'Terlalu banyak item sekaligus');
-    const t = tolak(sesi, ['app.gt', 'app.mt'], 'tambah');
+    // Admin dengan hak Hapus di menu Purchase Order boleh mengirim perubahan PO (arsip/pulihkan) walau bukan akun sales.
+    const adminPO = items.every((x) => x.jenis === 'po') && boleh(sesi.izin, 'ops.po', 'hapus');
+    const t = adminPO ? null : tolak(sesi, ['app.gt', 'app.mt'], 'tambah');
     if (t) return t;
     // Hanya boleh menulis aktivitas atas nama SR dalam lingkupnya (akun sales: dirinya sendiri).
     if (!items.every((x) => dalamLingkup(x.data, sesi.lingkup))) return DITOLAK();
-    return json(200, { ok: true, data: await store.kirim(items) });
+    const hasil = await store.kirim(items);
+    if (adminPO) {
+      const { arsip, pulih } = perubahanArsip(items);
+      if (arsip.length) await sesi.catat('arsip-po', 'aktivitas', { jumlah: arsip.length, no_po: arsip });
+      if (pulih.length) await sesi.catat('pulihkan-po', 'aktivitas', { jumlah: pulih.length, no_po: pulih });
+    }
+    return json(200, { ok: true, data: hasil });
   }
   return gagal(405, 'Method tidak didukung');
 }

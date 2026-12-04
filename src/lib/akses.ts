@@ -31,7 +31,7 @@ export const MENU: MenuAkses[] = [
   { id: 'ops.rute', grup: 'Operasional', nama: 'Rute Salesman', path: '/admin/rute', aksi: L },
   { id: 'ops.toko', grup: 'Operasional', nama: 'Toko & Faktur', path: '/admin/toko', aksi: L },
   { id: 'ops.collection', grup: 'Operasional', nama: 'Collection', path: '/admin/penagihan', aksi: L },
-  { id: 'ops.po', grup: 'Operasional', nama: 'Purchase Order', path: '/admin/po', aksi: ['lihat', 'ubah'], ket: { ubah: 'Export ke ERP' } },
+  { id: 'ops.po', grup: 'Operasional', nama: 'Purchase Order', path: '/admin/po', aksi: ['lihat', 'ubah', 'hapus'], ket: { ubah: 'Export ke ERP', hapus: 'Hapus (arsip) dan pulihkan PO' } },
   { id: 'ops.stok', grup: 'Operasional', nama: 'Cek Stok', path: '/admin/stok', aksi: L },
   { id: 'ops.msl', grup: 'Operasional', nama: 'SKU Listed Compliance (MT)', path: '/admin/msl', aksi: L },
   { id: 'ops.target', grup: 'Operasional', nama: 'Target Sales (MT)', path: '/admin/target', aksi: L },

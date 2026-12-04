@@ -1,10 +1,10 @@
 import { Check, Minus, Search } from 'lucide-react';
-import { useIzin } from '../../auth';
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { useAuth, useIzin } from '../../auth';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { BayarBadge, DetailTokoView } from '../../components/DetailTokoView';
 import { useKunjungan } from '../../components/KunjunganPanel';
 import { DivisiChip, usePenagihanTerakhir } from '../../components/Penagihan';
-import { Badge, Button, Card, cn, DateNav, EmptyState, Input, Select, StatusBayarBadge, StatusTokoBadge, SummaryCard, ProgressBar } from '../../components/ui';
+import { Badge, Button, Card, cn, DateNav, EmptyState, Input, Segmented, Select, Sheet, StatusBayarBadge, StatusTokoBadge, SummaryCard, ProgressBar, useToast } from '../../components/ui';
 import { daftarToko } from '../../lib/billing';
 import { getPenagihanTerakhir, LABEL_STATUS_BAYAR, ringkasPenagihan } from '../../lib/collection';
 import { ekspor, type FormatEkspor } from '../../lib/csv';
@@ -600,18 +600,47 @@ export function PenagihanPage() {
 
 export function POPage() {
   const izinPO = useIzin('ops.po');
-  const { aktivitas, masterIdx, salesmen, channelToko } = useData();
+  const { sesi } = useAuth();
+  const toast = useToast();
+  const { aktivitas, poArsip, arsipkanPO, pulihkanPO, masterIdx, salesmen, channelToko } = useData();
+  const [tab, setTab] = useState<'aktif' | 'dihapus'>('aktif');
   const [sales, setSales] = useState('');
   const [channel, setChannel] = useState('');
   const [divisi, setDivisi] = useState('');
   const [buka, setBuka] = useState<string | null>(null);
+  const [pilih, setPilih] = useState<Set<string>>(new Set());
+  const [konfirmasi, setKonfirmasi] = useState(false);
   const nama = namaTokoFn(masterIdx);
   const namaSR = (k: string) => salesmen.find((s) => s.kode === k)?.nama ?? k;
-  const rows = aktivitas.po
+  const bolehHapus = izinPO.hapus;
+  const dihapus = tab === 'dihapus';
+  const sumber = dihapus ? poArsip : aktivitas.po;
+  const rows = sumber
     .filter((p) => (!sales || p.kode_salesman === sales) && (!channel || channelToko(p.kode_toko) === channel) && (!divisi || p.items.some((i) => i.divisi === divisi)))
     .slice()
     .reverse();
-  const semuaDivisi = Array.from(new Set(aktivitas.po.flatMap((p) => p.items.map((i) => i.divisi)))).sort();
+  const semuaDivisi = Array.from(new Set(sumber.flatMap((p) => p.items.map((i) => i.divisi)))).sort();
+
+  // Pilihan dibersihkan saat tab atau filter berganti.
+  useEffect(() => setPilih(new Set()), [tab, sales, channel, divisi]);
+  const terpilih = rows.filter((p) => pilih.has(p.id));
+  const semuaTerpilih = rows.length > 0 && terpilih.length === rows.length;
+  const sebagian = terpilih.length > 0 && !semuaTerpilih;
+  const totalPilih = terpilih.reduce((s, p) => s + p.total, 0);
+  const ubahPilih = (id: string) =>
+    setPilih((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const jalankan = () => {
+    const ids = terpilih.map((p) => p.id);
+    (dihapus ? pulihkanPO : arsipkanPO)(ids, sesi?.pengguna.nama ?? 'Admin');
+    setPilih(new Set());
+    setKonfirmasi(false);
+    toast(dihapus ? `${ids.length} PO dipulihkan` : `${ids.length} PO dihapus. Bisa dipulihkan di tab Dihapus`);
+  };
   const perDivisi = semuaDivisi.map((d) => ({ d, nilai: rows.flatMap((p) => p.items).filter((i) => i.divisi === d).reduce((s, i) => s + i.subtotal, 0) }));
   const total = rows.reduce((s, p) => s + p.total, 0);
 
@@ -648,7 +677,7 @@ export function POPage() {
       title="Purchase Order"
       description="PO yang dikirim salesman. Export = payload untuk ERP pusat (simulasi), format CSV / TXT / Excel."
       actions={
-        izinPO.ubah ? <ExportMenu onExport={exportCSV} disabled={!rows.length} label="Export ke ERP" /> : undefined
+        izinPO.ubah && !dihapus ? <ExportMenu onExport={exportCSV} disabled={!rows.length} label="Export ke ERP" /> : undefined
       }
     >
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -660,6 +689,17 @@ export function POPage() {
       </div>
       <Card className="mt-5 overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-3">
+          {bolehHapus && (
+            <Segmented
+              label="Tampilan PO"
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'aktif', label: `Aktif (${aktivitas.po.length})` },
+                { value: 'dihapus', label: `Dihapus (${poArsip.length})` },
+              ]}
+            />
+          )}
           <Select label="Channel" value={channel} onChange={setChannel}>
             <option value="">Semua channel</option>
             <option value="GT">General Trade</option>
@@ -675,10 +715,45 @@ export function POPage() {
             ))}
           </Select>
         </div>
+        {bolehHapus && terpilih.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-brand-50/60 px-3 py-2 text-sm">
+            <span className="font-medium text-slate-800">
+              {terpilih.length} dipilih · {formatRupiah(totalPilih)}
+            </span>
+            <Button size="sm" variant={dihapus ? 'primary' : 'danger'} onClick={() => setKonfirmasi(true)}>
+              {dihapus ? 'Pulihkan' : 'Hapus'}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setPilih(new Set())}>
+              Batal pilih
+            </Button>
+          </div>
+        )}
         <Table
-          empty={!rows.length && <div className="p-4"><EmptyState title="Belum ada PO">PO dibuat salesman di langkah Purchase Order saat kunjungan.</EmptyState></div>}
+          empty={
+            !rows.length && (
+              <div className="p-4">
+                <EmptyState title={dihapus ? 'Belum ada PO yang dihapus' : 'Belum ada PO'}>
+                  {dihapus ? 'PO yang dihapus muncul di sini dan bisa dipulihkan.' : 'PO dibuat salesman di langkah Purchase Order saat kunjungan.'}
+                </EmptyState>
+              </div>
+            )
+          }
           head={
             <tr>
+              {bolehHapus && (
+                <th className="w-10">
+                  <input
+                    type="checkbox"
+                    aria-label="Pilih semua PO yang tampil"
+                    className="h-4 w-4 accent-brand-600"
+                    checked={semuaTerpilih}
+                    ref={(el) => {
+                      if (el) el.indeterminate = sebagian;
+                    }}
+                    onChange={() => setPilih(semuaTerpilih ? new Set() : new Set(rows.map((p) => p.id)))}
+                  />
+                </th>
+              )}
               <th>No PO</th>
               <th>Ch</th>
               <th>Tanggal</th>
@@ -692,7 +767,18 @@ export function POPage() {
         >
           {rows.map((p) => (
             <Fragment key={p.id}>
-              <tr onClick={() => setBuka(buka === p.id ? null : p.id)} className="cursor-pointer hover:bg-slate-50">
+              <tr onClick={() => setBuka(buka === p.id ? null : p.id)} className={cn('cursor-pointer hover:bg-slate-50', pilih.has(p.id) && 'bg-brand-50/50')}>
+                {bolehHapus && (
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Pilih ${p.no_po}`}
+                      className="h-4 w-4 accent-brand-600"
+                      checked={pilih.has(p.id)}
+                      onChange={() => ubahPilih(p.id)}
+                    />
+                  </td>
+                )}
                 <td className="font-mono text-xs font-medium text-slate-900">{p.no_po}</td>
                 <td>
                   <Badge tone={channelToko(p.kode_toko) === 'MT' ? 'violet' : 'gray'} dot={false}>
@@ -706,14 +792,19 @@ export function POPage() {
                 <td className="whitespace-nowrap text-right font-semibold tabular">{formatRupiah(p.total)}</td>
                 <td>
                   <div className="flex flex-wrap gap-1">
-                    <Badge tone="green">Submitted</Badge>
+                    {p.dihapus ? <Badge tone="gray">Dihapus</Badge> : <Badge tone="green">Submitted</Badge>}
                     {p.berpotensi_tidak_release && <Badge tone="orange">Berpotensi tidak release</Badge>}
                   </div>
+                  {p.dihapus && (
+                    <div className="mt-1 text-xs text-slate-500">
+                      oleh {p.dihapus.oleh} · {formatTimestamp(p.dihapus.waktu)}
+                    </div>
+                  )}
                 </td>
               </tr>
               {buka === p.id && (
                 <tr className="bg-slate-50/70">
-                  <td colSpan={8}>
+                  <td colSpan={bolehHapus ? 9 : 8}>
                     <ul className="divide-y divide-slate-200/70">
                       {p.items.map((i) => (
                         <li key={i.kode_sku} className="flex justify-between gap-3 py-1.5 text-xs">
@@ -733,6 +824,27 @@ export function POPage() {
           ))}
         </Table>
       </Card>
+      <Sheet
+        open={konfirmasi}
+        onClose={() => setKonfirmasi(false)}
+        title={dihapus ? `Pulihkan ${terpilih.length} PO?` : `Hapus ${terpilih.length} PO?`}
+        footer={
+          <div className="flex gap-2">
+            <Button block variant="secondary" onClick={() => setKonfirmasi(false)}>
+              Batal
+            </Button>
+            <Button block variant={dihapus ? 'primary' : 'danger'} onClick={jalankan}>
+              {dihapus ? 'Ya, pulihkan' : 'Ya, hapus'}
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-sm text-slate-600">
+          {dihapus
+            ? `${terpilih.length} PO senilai ${formatRupiah(totalPilih)} kembali tampil di daftar, dashboard, target, dan progres SKU.`
+            : `${terpilih.length} PO senilai ${formatRupiah(totalPilih)} disembunyikan dari daftar, dashboard, target, progres SKU, dan export. PO tetap tersimpan dan bisa dipulihkan di tab Dihapus.`}
+        </p>
+      </Sheet>
     </AdminPage>
   );
 }

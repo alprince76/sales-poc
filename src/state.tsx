@@ -5,6 +5,7 @@ import { indexMsl, indexTransaksi, type IndexTransaksi } from './lib/msl';
 import { barisRealisasi, indexTargetSales, type IndexTargetSales } from './lib/target';
 import { bentangPjp } from './lib/pjp';
 import { awalBulan } from './lib/progres';
+import { arsipkanPO as arsipkanDaftar, poAktif, poArsip as saringArsip, pulihkanPO as pulihkanDaftar } from './lib/arsip';
 import { cacheCocok } from './lib/cache';
 import { addDays, todayJakarta } from './lib/dates';
 import { gabungProduk, indexAvgOrder, type ProdukLengkap } from './lib/order';
@@ -241,6 +242,11 @@ interface Ctx {
   resetProgres: (sales: string) => void;
   /** Batalkan reset bulan ini: progres kembali dihitung dari tanggal 1. */
   batalkanResetProgres: (sales: string) => void;
+  /** PO yang diarsipkan (dihapus) admin. `aktivitas.po` hanya berisi PO aktif. */
+  poArsip: PurchaseOrder[];
+  /** Arsipkan PO (hilang dari semua daftar dan hitungan; bisa dipulihkan). */
+  arsipkanPO: (ids: string[], oleh: string) => void;
+  pulihkanPO: (ids: string[], oleh: string) => void;
 }
 
 const DataContext = createContext<Ctx | null>(null);
@@ -766,6 +772,19 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     [updateAkt],
   );
 
+  const arsipkanPO = useCallback<Ctx['arsipkanPO']>(
+    (ids, oleh) => updateAkt((a) => ({ ...a, po: arsipkanDaftar(a.po, new Set(ids), oleh, new Date().toISOString()) })),
+    [updateAkt],
+  );
+  const pulihkanPO = useCallback<Ctx['pulihkanPO']>(
+    (ids, oleh) => updateAkt((a) => ({ ...a, po: pulihkanDaftar(a.po, new Set(ids), oleh, new Date().toISOString()) })),
+    [updateAkt],
+  );
+  // Semua layar membaca PO aktif saja. Penomoran PO baru (aktRef) tetap melihat semua PO supaya nomor arsip tidak dipakai ulang.
+  const poTampil = useMemo(() => poAktif(aktivitas.po), [aktivitas.po]);
+  const poDiarsip = useMemo(() => saringArsip(aktivitas.po), [aktivitas.po]);
+  const aktivitasTampil = useMemo<Aktivitas>(() => ({ ...aktivitas, po: poTampil }), [aktivitas, poTampil]);
+
   const lingkupKey = lingkup ? lingkup.map(normKode).join('|') : null;
   const derived = useMemo(() => {
     const data: DataSet = { ...raw, pjp, rovi: applyPenagihan(raw.rovi, aktivitas.penagihan, aktivitas.retur) };
@@ -795,11 +814,11 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
   }, [raw, pjp, aktivitas.penagihan, aktivitas.retur, lingkupKey]);
 
   const targetSales = useMemo(
-    () => indexTargetSales(raw.target, raw.master, barisRealisasi(aktivitas.po, realisasiLain, lingkupKey ? lingkupKey.split('|') : null)),
-    [raw.target, raw.master, aktivitas.po, realisasiLain, lingkupKey],
+    () => indexTargetSales(raw.target, raw.master, barisRealisasi(poTampil, realisasiLain, lingkupKey ? lingkupKey.split('|') : null)),
+    [raw.target, raw.master, poTampil, realisasiLain, lingkupKey],
   );
 
-  const trxIdx = useMemo(() => indexTransaksi(raw.histori, aktivitas.po), [raw.histori, aktivitas.po]);
+  const trxIdx = useMemo(() => indexTransaksi(raw.histori, poTampil), [raw.histori, poTampil]);
 
   const value: Ctx = {
     status,
@@ -822,7 +841,7 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     sinkron,
     storageWarning,
     jumlahServer: srvJumlah,
-    aktivitas,
+    aktivitas: aktivitasTampil,
     replace,
     resetDummy,
     resetAktivitas,
@@ -838,6 +857,9 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     selesaikanKunjungan,
     resetProgres,
     batalkanResetProgres,
+    poArsip: poDiarsip,
+    arsipkanPO,
+    pulihkanPO,
   };
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;

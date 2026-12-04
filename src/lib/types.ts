@@ -217,6 +217,10 @@ export interface PurchaseOrder {
   status: 'TERKIRIM';
   /** Toko diblokir saat PO dibuat → PO berpotensi tidak release. */
   berpotensi_tidak_release?: boolean;
+  /** Diarsipkan (dihapus) admin: disembunyikan dari semua daftar dan hitungan, bisa dipulihkan (lihat arsip.ts). */
+  dihapus?: { waktu: string; oleh: string };
+  /** Terakhir dipulihkan dari arsip. */
+  dipulihkan?: { waktu: string; oleh: string };
   createdAt: string;
 }
 
