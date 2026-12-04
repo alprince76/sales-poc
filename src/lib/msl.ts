@@ -1,17 +1,16 @@
 /**
- * Aplikasi MT: Must Stock List (MSL) & warning SKU untransacted.
- * Warning menyala untuk SKU **listed** yang tidak ada transaksi > 30 hari (atau belum pernah order).
- * Progres bulanan (`bulanIni`) terpisah: SKU listed yang sudah transaksi di bulan kalender tanggal D; mulai 0 tiap tanggal 1.
+ * Aplikasi MT: Must Stock List (MSL) & warning SKU belum transaksi.
+ * Warning menyala untuk SKU **listed** yang belum ada transaksi dalam periode progres (bulan kalender, atau sejak reset
+ * manual salesman; lihat progres.ts), atau yang belum pernah order sama sekali. Tiap tanggal 1 hitungan mulai 0 lagi.
  * Dinamis: PO yang disubmit di aplikasi ikut dihitung sebagai transaksi → warning langsung hilang.
  */
 import { normKode } from './billing';
 import { diffDays, formatTanggal, type ISODate } from './dates';
 import type { ProdukLengkap } from './order';
+import { awalBulan } from './progres';
 import type { HistoriSales, MslListing, PurchaseOrder } from './types';
 
-export const BATAS_HARI = 30;
-
-export type WarningMSL = 'NO_ORDER_30' | 'BELUM_PERNAH' | null;
+export type WarningMSL = 'BELUM_PERIODE' | 'BELUM_PERNAH' | null;
 
 export interface SkuMSL extends ProdukLengkap {
   listed: boolean;
@@ -24,8 +23,6 @@ export interface SkuMSL extends ProdukLengkap {
   warning: WarningMSL;
   /** SKU ada di keranjang PO saat ini. */
   diPO: boolean;
-  /** Sudah transaksi di bulan kalender D (atau ada di keranjang PO). Tidak terpengaruh batas 30 hari. */
-  bulanIni: boolean;
 }
 
 /** Index transaksi per toko: kode_toko → (kode_sku → daftar tanggal). Histori + PO aplikasi. */
@@ -71,10 +68,11 @@ export function indexMsl(msl: readonly MslListing[]): Map<string, Set<string>> {
   return idx;
 }
 
-export function nilaiWarning(listed: boolean, hariSejak: number | null): WarningMSL {
+/** `lastOrder` = transaksi terakhir ≤ D; `mulai` = awal periode progres. */
+export function nilaiWarning(listed: boolean, lastOrder: ISODate | null, mulai: ISODate): WarningMSL {
   if (!listed) return null;
-  if (hariSejak === null) return 'BELUM_PERNAH';
-  return hariSejak > BATAS_HARI ? 'NO_ORDER_30' : null;
+  if (!lastOrder) return 'BELUM_PERNAH';
+  return lastOrder >= mulai ? null : 'BELUM_PERIODE';
 }
 
 const bandingSku = (a: SkuMSL, b: SkuMSL) =>
@@ -94,9 +92,10 @@ export interface KonteksMSL {
 /**
  * SKU yang tampil di toko = listed ∪ pernah dibeli, hanya SKU aktif.
  * `keranjang` (kode_sku → qty): SKU dengan qty > 0 dianggap akan ditransaksikan → warning hilang.
+ * `mulai` = awal periode progres (default tanggal 1 bulan D). Layar salesman mengirim hasil reset manual; admin memakai default.
  * Urut: warning di atas (pin) → masuk PO → hari sejak order terlama → listed → nama.
  */
-export function daftarSkuMSL(ctx: KonteksMSL, kodeToko: string, D: ISODate, keranjang: Record<string, number> = {}): SkuMSL[] {
+export function daftarSkuMSL(ctx: KonteksMSL, kodeToko: string, D: ISODate, keranjang: Record<string, number> = {}, mulai: ISODate = awalBulan(D)): SkuMSL[] {
   const toko = normKode(kodeToko);
   const listed = ctx.mslIdx.get(toko) ?? new Set<string>();
   const last = lastOrderToko(ctx.trxIdx, toko, D);
@@ -107,10 +106,9 @@ export function daftarSkuMSL(ctx: KonteksMSL, kodeToko: string, D: ISODate, kera
     const lo = last.get(p.kode_sku) ?? null;
     if (!isListed && !lo) continue;
     const hariSejak = lo ? diffDays(D, lo) : null;
-    const warningAwal = nilaiWarning(isListed, hariSejak);
+    const warningAwal = nilaiWarning(isListed, lo, mulai);
     const diPO = (keranjang[p.kode_sku] ?? 0) > 0;
-    const bulanIni = diPO || (!!lo && lo.slice(0, 7) === D.slice(0, 7));
-    out.push({ ...p, listed: isListed, lastOrder: lo, hariSejak, warningAwal, warning: diPO ? null : warningAwal, diPO, bulanIni });
+    out.push({ ...p, listed: isListed, lastOrder: lo, hariSejak, warningAwal, warning: diPO ? null : warningAwal, diPO });
   }
   return out.sort(bandingSku);
 }
@@ -140,12 +138,8 @@ export interface Compliance {
   warning: number;
   belumPernah: number;
   aktif: number;
-  /** % SKU listed yang order ≤ 30 hari (0–100, dibulatkan). */
+  /** % SKU listed yang sudah transaksi di periode progres (0–100, dibulatkan). */
   persen: number;
-  /** SKU listed yang sudah transaksi di bulan kalender D. */
-  bulanIni: number;
-  /** % dari listed yang sudah transaksi bulan ini (0 bila tidak ada SKU listed). */
-  persenBulan: number;
 }
 
 /** `saat`: 'sesudah' (default) = memperhitungkan keranjang; 'sebelum' = kondisi sebelum PO. */
@@ -160,13 +154,11 @@ export function compliance(list: readonly SkuMSL[], saat: 'sebelum' | 'sesudah' 
     belumPernah: listed.filter((s) => w(s) === 'BELUM_PERNAH').length,
     aktif,
     persen: listed.length ? Math.round((aktif / listed.length) * 100) : 100,
-    bulanIni: listed.filter((s) => s.bulanIni).length,
-    persenBulan: listed.length ? Math.round((listed.filter((s) => s.bulanIni).length / listed.length) * 100) : 0,
   };
 }
 
 export function labelWarning(w: WarningMSL): string {
-  if (w === 'NO_ORDER_30') return `No Order > ${BATAS_HARI} Hari`;
+  if (w === 'BELUM_PERIODE') return 'Belum order bulan ini';
   if (w === 'BELUM_PERNAH') return 'Belum pernah order';
   return '';
 }

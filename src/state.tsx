@@ -4,6 +4,7 @@ import { applyPenagihan } from './lib/collection';
 import { indexMsl, indexTransaksi, type IndexTransaksi } from './lib/msl';
 import { barisRealisasi, indexTargetSales, type IndexTargetSales } from './lib/target';
 import { bentangPjp } from './lib/pjp';
+import { awalBulan } from './lib/progres';
 import { cacheCocok } from './lib/cache';
 import { addDays, todayJakarta } from './lib/dates';
 import { gabungProduk, indexAvgOrder, type ProdukLengkap } from './lib/order';
@@ -68,6 +69,7 @@ function aktivitasAwal(penggunaId: string, lingkup: string[] | null): Aktivitas 
     po: (lama.po ?? []).filter(boleh),
     kunjungan: (lama.kunjungan ?? []).filter(boleh),
     retur: (lama.retur ?? []).filter(boleh),
+    resetprogres: (lama.resetprogres ?? []).filter(boleh),
   };
   lsSet(k.AKT, pindah);
   lsDel(KEY_AKT_LAMA);
@@ -95,7 +97,7 @@ export const INTERVAL_SINKRON = 60_000;
 
 const semua = <V,>(v: V) => Object.fromEntries(SEMUA_TIPE.map((t) => [t, v])) as Record<TipeData, V>;
 const EMPTY_DATA: DataSet = { master: [], rovi: [], pjp: [], produk: [], rules: [], histori: [], msl: [], price: [], avgorder: [], target: [] };
-const EMPTY_AKT: Aktivitas = { penagihan: [], stok: [], po: [], kunjungan: [], retur: [] };
+const EMPTY_AKT: Aktivitas = { penagihan: [], stok: [], po: [], kunjungan: [], retur: [], resetprogres: [] };
 const metaKosong = (): Meta => ({ sumber: semua<Sumber>('dummy'), updatedAt: semua<string | null>(null), version: semua<number | null>(null) });
 const salinMeta = (m: Meta): Meta => ({ sumber: { ...m.sumber }, updatedAt: { ...m.updatedAt }, version: { ...m.version } });
 /** Meta lama (v2: sumber 'upload') → v3. */
@@ -235,6 +237,10 @@ interface Ctx {
   submitPO: (po: Omit<PurchaseOrder, 'no_po'>) => PurchaseOrder;
   tandai: (sales: string, toko: string, D: string, langkah: LangkahKunjungan, hasil: HasilLangkah) => void;
   selesaikanKunjungan: (sales: string, toko: string, D: string, reason?: ReasonKunjungan) => void;
+  /** Mulai hitung progres SKU Listed dari hari ini untuk salesman ini (hanya layar salesman; admin tidak terpengaruh). */
+  resetProgres: (sales: string) => void;
+  /** Batalkan reset bulan ini: progres kembali dihitung dari tanggal 1. */
+  batalkanResetProgres: (sales: string) => void;
 }
 
 const DataContext = createContext<Ctx | null>(null);
@@ -744,6 +750,22 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
   // PJP mingguan dibentangkan ke tanggal: 13 bulan ke belakang (resume) s.d. 4 bulan ke depan.
   const pjp = useMemo(() => bentangPjp(raw.pjp, addDays(todayJakarta(), -400), addDays(todayJakarta(), 120)), [raw.pjp]);
 
+  const resetProgres = useCallback<Ctx['resetProgres']>(
+    (sales) =>
+      updateAkt((a) => ({
+        ...a,
+        resetprogres: [...(a.resetprogres ?? []), { id: newId(), kode_salesman: normKode(sales), tanggal: todayJakarta(), createdAt: new Date().toISOString() }],
+      })),
+    [updateAkt],
+  );
+  const batalkanResetProgres = useCallback<Ctx['batalkanResetProgres']>(
+    (sales) => {
+      const awal = awalBulan(todayJakarta());
+      updateAkt((a) => ({ ...a, resetprogres: (a.resetprogres ?? []).filter((r) => normKode(r.kode_salesman) !== normKode(sales) || r.tanggal < awal) }));
+    },
+    [updateAkt],
+  );
+
   const lingkupKey = lingkup ? lingkup.map(normKode).join('|') : null;
   const derived = useMemo(() => {
     const data: DataSet = { ...raw, pjp, rovi: applyPenagihan(raw.rovi, aktivitas.penagihan, aktivitas.retur) };
@@ -814,6 +836,8 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     submitPO,
     tandai,
     selesaikanKunjungan,
+    resetProgres,
+    batalkanResetProgres,
   };
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;

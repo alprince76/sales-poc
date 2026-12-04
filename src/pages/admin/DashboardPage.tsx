@@ -321,7 +321,6 @@ function useRingkasanMT(D: ISODate, bulan: string | null = null) {
             listed: c.listed,
             warning: c.warning,
             persen: c.persen,
-            bulanIni: c.bulanIni,
             poCount: po.length,
             poNilai: po.reduce((a, p) => a + p.total, 0),
           };
@@ -342,8 +341,8 @@ export function DashboardMTPage() {
   const { salesmen } = useData();
   const { rows, topSku } = useRingkasanMT(D, mode === 'bulan' ? bulan : null);
   const tot = rows.reduce(
-    (a, r) => ({ kunjungan: a.kunjungan + 1, tokoOrder: a.tokoOrder + (r.order ? 1 : 0), listed: a.listed + r.listed, warning: a.warning + r.warning, bulanIni: a.bulanIni + r.bulanIni, poCount: a.poCount + r.poCount, poNilai: a.poNilai + r.poNilai }),
-    { kunjungan: 0, tokoOrder: 0, listed: 0, warning: 0, bulanIni: 0, poCount: 0, poNilai: 0 },
+    (a, r) => ({ kunjungan: a.kunjungan + 1, tokoOrder: a.tokoOrder + (r.order ? 1 : 0), listed: a.listed + r.listed, warning: a.warning + r.warning, poCount: a.poCount + r.poCount, poNilai: a.poNilai + r.poNilai }),
+    { kunjungan: 0, tokoOrder: 0, listed: 0, warning: 0, poCount: 0, poNilai: 0 },
   );
   const persen = tot.listed ? Math.round(((tot.listed - tot.warning) / tot.listed) * 100) : 100;
   const q = cari.trim().toLowerCase();
@@ -360,11 +359,10 @@ export function DashboardMTPage() {
         </div>
       }
     >
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <SummaryCard label="Toko order" icon={<Store size={12} />} value={`${tot.tokoOrder}/${tot.kunjungan}`} accent="green" hint="Toko PJP dengan PO" />
         <SummaryCard label="SKU Listed compliance" icon={<ListChecks size={12} />} value={`${persen}%`} hint={`${tot.listed - tot.warning}/${tot.listed} SKU listed aktif`} />
-        <SummaryCard label="SKU belum transaksi" icon={<AlertOctagon size={12} />} value={tot.warning} accent={tot.warning ? 'red' : undefined} hint="Listed, no order > 30 hari" />
-        <SummaryCard label="Sudah transaksi bulan ini" icon={<ListChecks size={12} />} value={`${tot.bulanIni}/${tot.listed}`} accent="brand" hint={`${formatBulan(mode === 'bulan' ? bulan : bulanDari(D))} · mulai 0 tiap tgl 1`} />
+        <SummaryCard label="SKU belum transaksi" icon={<AlertOctagon size={12} />} value={tot.warning} accent={tot.warning ? 'red' : undefined} hint={`Listed, belum transaksi di ${formatBulan(mode === 'bulan' ? bulan : bulanDari(D))}`} />
         <SummaryCard label="Nilai PO" icon={<ShoppingCart size={12} />} value={formatRupiah(tot.poNilai)} accent="brand" hint={`${tot.poCount} PO`} />
       </div>
 

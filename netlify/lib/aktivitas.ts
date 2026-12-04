@@ -12,7 +12,7 @@ import { neon } from '@neondatabase/serverless';
 import type { RealisasiRow } from '../../src/lib/types';
 import { BELUM_LOGIN, DITOLAK, tolak, type Sesi } from './auth';
 
-export const JENIS_AKT = ['penagihan', 'stok', 'po', 'kunjungan', 'retur'] as const;
+export const JENIS_AKT = ['penagihan', 'stok', 'po', 'kunjungan', 'retur', 'resetprogres'] as const;
 export type JenisAkt = (typeof JENIS_AKT)[number];
 
 export interface ItemAkt {

@@ -2,15 +2,15 @@ import { Activity, AlertTriangle, CalendarX2, CheckCircle2, ChevronRight, Packag
 import { KotakAkunSales } from '../sales/SalesLayout';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Badge, Card, cn, EmptyState, Field, Input, ProgressBar, SectionTitle, Segmented, Select, SummaryCard } from '../../components/ui';
+import { Badge, Button, Card, cn, EmptyState, Field, Input, ProgressBar, SectionTitle, Segmented, Select, Sheet, SummaryCard, useToast } from '../../components/ui';
 import { normKode } from '../../lib/billing';
-import { bulanDari, formatBulan, formatTanggal } from '../../lib/dates';
+import { bulanDari, formatBulan, formatTanggal, todayJakarta } from '../../lib/dates';
 import { formatRupiah } from '../../lib/format';
 import { compliance, daftarSkuMSL } from '../../lib/msl';
 import { formatJam, formatTimestamp, latestUpdate, useData } from '../../state';
 import { SalesBody, SalesHeader, SalesLayout, type NavItem } from '../sales/SalesLayout';
 import { useSalesSession } from '../sales/session';
-import { useRuteMT, type BarisRuteMT } from './shared';
+import { useMulaiProgres, useRuteMT, type BarisRuteMT } from './shared';
 
 const NAV_MT: NavItem[] = [
   { to: '/mt', label: 'Rute', icon: RouteIcon, end: true },
@@ -54,16 +54,18 @@ function KartuTokoMT({ r, onClick }: { r: BarisRuteMT; onClick: () => void }) {
               <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white">
                 <AlertTriangle size={12} strokeWidth={2.5} /> Ada {r.warning} SKU Belum Transaksi
               </span>
+            ) : r.listed === 0 ? (
+              <Badge tone="gray">Belum ada SKU listed</Badge>
             ) : (
-              <Badge tone="green">SKU Listed aman</Badge>
+              <Badge tone="green">Semua SKU sudah transaksi</Badge>
             )}
             {r.keranjang > 0 && <Badge tone="brand">{r.keranjang} SKU di keranjang</Badge>}
             {r.poHariIni > 0 && <Badge tone="green">PO terkirim</Badge>}
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
-          <span className="text-xs font-semibold tabular text-slate-700">{r.persen}%</span>
-          <span className="text-[10px] text-slate-400">SKU Listed aktif</span>
+          <span className="text-xs font-semibold tabular text-slate-700">{r.listed ? `${r.persen}%` : '–'}</span>
+          <span className="text-[10px] text-slate-400">sudah transaksi</span>
           <ChevronRight size={18} className="text-slate-300" aria-hidden />
         </div>
       </button>
@@ -78,11 +80,10 @@ export function MtRutePage() {
   const nav = useNavigate();
   const [urutan, setUrutan] = useState<'prioritas' | 'rute'>('prioritas');
   const [filter, setFilter] = useState<'semua' | 'warning'>('semua');
-  const rows = useRuteMT(kode, D, urutan);
+  const rows = useRuteMT(kode, D, urutan, true);
   const totWarning = rows.reduce((s, r) => s + r.warning, 0);
   const tokoWarning = rows.filter((r) => r.warning).length;
   const listed = rows.reduce((s, r) => s + r.listed, 0);
-  const totBulan = rows.reduce((s, r) => s + r.bulanIni, 0);
   const tampil = filter === 'warning' ? rows.filter((r) => r.warning) : rows;
 
   return (
@@ -92,7 +93,7 @@ export function MtRutePage() {
         <div className="grid grid-cols-2 gap-2">
           <SummaryCard label="Plan Visit" value={rows.length} hint="toko hari ini" />
           <SummaryCard label="Toko perlu follow-up" value={tokoWarning} accent={tokoWarning ? 'red' : undefined} />
-          <SummaryCard label="SKU Belum Transaksi" value={totWarning} accent={totWarning ? 'red' : 'green'} hint={`dari ${listed} SKU Listed`} />
+          <SummaryCard label="SKU Belum Transaksi" value={totWarning} accent={totWarning ? 'red' : 'green'} hint={`dari ${listed} SKU Listed bulan ini`} />
           <SummaryCard
             label="Progress"
             value={`${listed ? Math.round(((listed - totWarning) / listed) * 100) : 100}%`}
@@ -108,22 +109,12 @@ export function MtRutePage() {
           <>
             <Card className="p-3">
               <div className="mb-2 flex items-center justify-between text-sm">
-                <span className="font-medium text-slate-700">SKU Listed sudah transaksi</span>
+                <span className="font-medium text-slate-700">SKU Listed sudah transaksi bulan ini</span>
                 <span className="font-semibold tabular text-slate-900">
                   {listed - totWarning}/{listed} SKU
                 </span>
               </div>
               <ProgressBar value={listed - totWarning} max={listed} tone="green" />
-            </Card>
-            <Card className="p-3">
-              <div className="mb-2 flex items-center justify-between text-sm">
-                <span className="font-medium text-slate-700">Progres bulan ini · {formatBulan(bulanDari(D))}</span>
-                <span className="font-semibold tabular text-slate-900">
-                  {totBulan}/{listed} SKU
-                </span>
-              </div>
-              <ProgressBar value={totBulan} max={listed} tone="brand" />
-              <p className="mt-1.5 text-xs text-slate-500">SKU Listed yang sudah transaksi bulan ini. Mulai 0 lagi tiap tanggal 1.</p>
             </Card>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Segmented
@@ -165,22 +156,87 @@ export function MtRutePage() {
 
 export function MtTokoListPage() {
   const { kode, D } = useSalesSession();
-  const { data, produkMT: produk, mslIdx, trxIdx } = useData();
+  const { data, produkMT: produk, mslIdx, trxIdx, resetProgres, batalkanResetProgres } = useData();
+  const { mulai, direset } = useMulaiProgres(kode, D);
+  const toast = useToast();
   const nav = useNavigate();
   const [q, setQ] = useState('');
-  const rows = useMemo(() => {
-    const s = q.trim().toUpperCase();
+  const [konfirmasi, setKonfirmasi] = useState(false);
+  const semua = useMemo(() => {
     const jadwal = (k: string) => data.pjp.filter((p) => normKode(p.kode_salesman) === kode && p.kode_toko === k).map((p) => p.tanggal_kunjungan).sort();
     return data.master
-      .filter((m) => normKode(m.kode_salesman) === kode && (!s || m.kode_toko.includes(s) || m.nama_toko.toUpperCase().includes(s)))
-      .map((m) => ({ m, c: compliance(daftarSkuMSL({ produk, mslIdx, trxIdx }, m.kode_toko, D)), j: jadwal(m.kode_toko) }))
+      .filter((m) => normKode(m.kode_salesman) === kode)
+      .map((m) => ({ m, c: compliance(daftarSkuMSL({ produk, mslIdx, trxIdx }, m.kode_toko, D, {}, mulai)), j: jadwal(m.kode_toko) }));
+  }, [data, produk, mslIdx, trxIdx, kode, D, mulai]);
+  const rows = useMemo(() => {
+    const s = q.trim().toUpperCase();
+    return semua
+      .filter(({ m }) => !s || m.kode_toko.includes(s) || m.nama_toko.toUpperCase().includes(s))
       .sort((a, b) => b.c.warning - a.c.warning || a.m.nama_toko.localeCompare(b.m.nama_toko));
-  }, [data, produk, mslIdx, trxIdx, kode, D, q]);
+  }, [semua, q]);
+  const totListed = semua.reduce((s, r) => s + r.c.listed, 0);
+  const totSudah = totListed - semua.reduce((s, r) => s + r.c.warning, 0);
 
   return (
     <>
       <SalesHeader title="Toko Saya" badge={<MtBadge />} />
       <SalesBody>
+        <Card className="p-3">
+          <div className="mb-2 flex items-center justify-between text-sm">
+            <span className="font-medium text-slate-700">Progres {formatBulan(bulanDari(D))}</span>
+            <span className="font-semibold tabular text-slate-900">
+              {totSudah}/{totListed} SKU
+            </span>
+          </div>
+          <ProgressBar value={totSudah} max={totListed} tone="green" />
+          <p className="mt-1.5 text-xs text-slate-500">
+            SKU Listed yang sudah transaksi. {direset ? `Dihitung sejak reset ${formatTanggal(mulai)}.` : `Dihitung sejak ${formatTanggal(mulai)}, mulai 0 lagi tiap tanggal 1.`}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setKonfirmasi(true)}>
+              Reset progres
+            </Button>
+            {direset && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  batalkanResetProgres(kode);
+                  toast('Progres kembali dihitung dari awal bulan');
+                }}
+              >
+                Kembali ke awal bulan
+              </Button>
+            )}
+          </div>
+        </Card>
+        <Sheet
+          open={konfirmasi}
+          onClose={() => setKonfirmasi(false)}
+          title="Reset progres?"
+          footer={
+            <div className="flex gap-2">
+              <Button block variant="secondary" onClick={() => setKonfirmasi(false)}>
+                Batal
+              </Button>
+              <Button
+                block
+                variant="danger"
+                onClick={() => {
+                  resetProgres(kode);
+                  setKonfirmasi(false);
+                  toast('Progres dimulai dari hari ini');
+                }}
+              >
+                Ya, reset
+              </Button>
+            </div>
+          }
+        >
+          <p className="text-sm text-slate-600">
+            Hitungan SKU yang sudah transaksi untuk semua toko Anda mulai dari hari ini ({formatTanggal(todayJakarta())}). Transaksi yang sudah ada tetap tersimpan dan tetap terlihat di admin.
+          </p>
+        </Sheet>
         <div className="relative">
           <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <Input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari kode / nama toko" className="pl-10" aria-label="Cari toko" />
@@ -201,12 +257,18 @@ export function MtTokoListPage() {
                         {m.kode_toko}{m.cust_group ? ` · ${m.cust_group}` : ''}
                       </div>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {c.warning > 0 ? <Badge tone="red">{c.warning} SKU belum transaksi</Badge> : <Badge tone="green">SKU Listed aman</Badge>}
+                        {c.warning > 0 ? (
+                          <Badge tone="red">{c.warning} SKU belum transaksi bulan ini</Badge>
+                        ) : c.listed === 0 ? (
+                          <Badge tone="gray">Belum ada SKU listed</Badge>
+                        ) : (
+                          <Badge tone="green">Semua SKU sudah transaksi</Badge>
+                        )}
                         {berikut && <Badge tone={berikut === D ? 'brand' : 'gray'} dot={berikut === D}>{berikut === D ? 'Jadwal hari ini' : `Jadwal ${formatTanggal(berikut)}`}</Badge>}
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
-                      <span className="text-xs font-semibold tabular text-slate-700">{c.persen}%</span>
+                      <span className="text-xs font-semibold tabular text-slate-700">{c.listed ? `${c.persen}%` : '–'}</span>
                       <ChevronRight size={18} className="text-slate-300" />
                     </div>
                   </button>

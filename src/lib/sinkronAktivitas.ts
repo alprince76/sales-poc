@@ -5,10 +5,10 @@
  */
 import { normKode } from './billing';
 import { laporkan401, RemoteError } from './remote';
-import type { Aktivitas, CekStok, Penagihan, PurchaseOrder, RealisasiRow, Retur, StatusKunjungan } from './types';
+import type { Aktivitas, CekStok, Penagihan, PurchaseOrder, RealisasiRow, ResetProgres, Retur, StatusKunjungan } from './types';
 
 export type JenisAkt = keyof Aktivitas;
-export const JENIS_AKT: JenisAkt[] = ['penagihan', 'stok', 'po', 'kunjungan', 'retur'];
+export const JENIS_AKT: JenisAkt[] = ['penagihan', 'stok', 'po', 'kunjungan', 'retur', 'resetprogres'];
 
 type ItemDari<J extends JenisAkt> = Aktivitas[J][number];
 
@@ -26,7 +26,7 @@ export function kunciAkt<J extends JenisAkt>(jenis: J, x: ItemDari<J>): string {
     const k = x as CekStok | StatusKunjungan;
     return `${normKode(k.kode_salesman)}|${normKode(k.kode_toko)}|${k.tanggal}`;
   }
-  return (x as Penagihan | PurchaseOrder | Retur).id;
+  return (x as Penagihan | PurchaseOrder | Retur | ResetProgres).id;
 }
 
 /** Item baru/berubah dari `lama` → `baru` (dibandingkan per kunci; objek sama = tidak berubah). */
@@ -220,5 +220,6 @@ export function saringSetelah(a: Aktivitas, batasMs: number): Aktivitas {
     po: a.po.filter((x) => lolos(x.createdAt)),
     kunjungan: a.kunjungan.filter((x) => lolos(x.selesaiAt ?? `${x.tanggal}T23:59:59+07:00`)),
     retur: (a.retur ?? []).filter((x) => lolos(x.createdAt)),
+    resetprogres: (a.resetprogres ?? []).filter((x) => lolos(x.createdAt)),
   };
 }

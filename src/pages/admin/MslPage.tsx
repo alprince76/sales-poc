@@ -5,7 +5,6 @@ import { normKode } from '../../lib/billing';
 import { ekspor, type FormatEkspor } from '../../lib/csv';
 import { ExportMenu } from '../../components/ExportMenu';
 import { formatRupiah } from '../../lib/format';
-import { bulanDari, formatBulan } from '../../lib/dates';
 import { compliance, daftarSkuMSL, labelWarning, teksTerakhirOrder } from '../../lib/msl';
 import { DEFAULT_DATE, useData } from '../../state';
 import { AdminPage, Table } from './AdminLayout';
@@ -30,7 +29,7 @@ export function MslPage() {
         .sort((a, b) => a.c.persen - b.c.persen || b.c.warning - a.c.warning),
     [data.master, produk, mslIdx, trxIdx, D, sales, divisi],
   );
-  const tot = rows.reduce((a, r) => ({ listed: a.listed + r.c.listed, warning: a.warning + r.c.warning, belum: a.belum + r.c.belumPernah, bulanIni: a.bulanIni + r.c.bulanIni }), { listed: 0, warning: 0, belum: 0, bulanIni: 0 });
+  const tot = rows.reduce((a, r) => ({ listed: a.listed + r.c.listed, warning: a.warning + r.c.warning, belum: a.belum + r.c.belumPernah }), { listed: 0, warning: 0, belum: 0 });
   const pct = tot.listed ? Math.round(((tot.listed - tot.warning) / tot.listed) * 100) : 100;
   const detail = rows.find((r) => r.m.kode_toko === dipilih);
 
@@ -61,7 +60,7 @@ export function MslPage() {
   return (
     <AdminPage
       title="SKU Listed Compliance"
-      description="Modern Trade: SKU listed (Must Stock List) yang aktif dibeli dalam 30 hari terakhir."
+      description="Modern Trade: SKU listed (Must Stock List) yang sudah transaksi di bulan berjalan. Pilih tanggal di bulan lain untuk melihat riwayat."
       actions={
         <>
           <div className="w-64">
@@ -71,12 +70,11 @@ export function MslPage() {
         </>
       }
     >
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <SummaryCard label="Outlet MT" value={rows.length} />
         <SummaryCard label="SKU Listed aktif" value={`${pct}%`} accent={pct >= 80 ? 'green' : 'red'} hint={`${tot.listed - tot.warning}/${tot.listed} SKU listed`} />
-        <SummaryCard label="SKU Belum Transaksi" value={tot.warning} accent={tot.warning ? 'red' : undefined} hint="> 30 hari / belum pernah" />
+        <SummaryCard label="SKU Belum Transaksi" value={tot.warning} accent={tot.warning ? 'red' : undefined} hint="Belum ada transaksi bulan ini" />
         <SummaryCard label="Belum pernah order" value={tot.belum} />
-        <SummaryCard label="Sudah transaksi bulan ini" value={`${tot.bulanIni}/${tot.listed}`} accent="brand" hint={`${formatBulan(bulanDari(D))} · mulai 0 tiap tgl 1`} />
       </div>
 
       <div className="mt-5 grid gap-4 xl:grid-cols-[1fr_360px]">

@@ -17,7 +17,7 @@ import {
 } from './sinkronAktivitas';
 import type { Aktivitas, Penagihan, PurchaseOrder, StatusKunjungan } from './types';
 
-const KOSONG: Aktivitas = { penagihan: [], stok: [], po: [], kunjungan: [], retur: [] };
+const KOSONG: Aktivitas = { penagihan: [], stok: [], po: [], kunjungan: [], retur: [], resetprogres: [] };
 const po = (id: string, no: string, sales = '000033', createdAt = '2026-11-16T03:00:00Z'): PurchaseOrder => ({
   id,
   no_po: no,
@@ -165,6 +165,37 @@ describe('v15: retur', () => {
     await hp.sinkron();
     await admin.sinkron();
     expect(admin.akt.retur).toEqual([r]);
+  });
+});
+
+describe('reset progres SKU Listed (MT)', () => {
+  const reset = { id: 'rp1', kode_salesman: '000033', tanggal: '2026-12-09', createdAt: '2026-12-09T03:00:00Z' };
+
+  it('tersinkron ke perangkat lain; dibatalkan di HP → hilang juga di perangkat lain dan perangkat baru', async () => {
+    const store = memoryAktStore();
+    const api: typeof fetch = async (i, o) => handleAktivitas(new Request(`http://x${String(i)}`, o), store, SA);
+    const hp = perangkat(api);
+    const admin = perangkat(api);
+    hp.ubah((a) => ({ ...a, resetprogres: [reset] }));
+    await hp.sinkron();
+    await admin.sinkron();
+    expect(admin.akt.resetprogres).toEqual([reset]);
+    hp.ubah((a) => ({ ...a, resetprogres: [] }));
+    await hp.sinkron();
+    await admin.sinkron();
+    expect(admin.akt.resetprogres).toEqual([]);
+    const baru = perangkat(api);
+    await baru.sinkron();
+    expect(baru.akt.resetprogres).toEqual([]);
+  });
+
+  it('salesman lain tidak bisa menulis atau menghapus reset milik SR lain', async () => {
+    const store = memoryAktStore();
+    const yudha = sesiUji({ peran: 'sales_mt', izin: { 'app.mt': { lihat: true, tambah: true } }, kode_salesman: '000033' });
+    const kirim = (items: unknown[]) => handleAktivitas(new Request('http://x/api/aktivitas', { method: 'POST', body: JSON.stringify({ items }) }), store, yudha);
+    expect((await kirim([{ jenis: 'resetprogres', id: 'a', data: reset }])).status).toBe(200);
+    expect((await kirim([{ jenis: 'resetprogres', id: 'b', data: { ...reset, id: 'b', kode_salesman: '000024' } }])).status).toBe(403);
+    expect((await kirim([{ jenis: 'resetprogres', id: 'a', data: { _hapus: true, kode_salesman: '000024' } }])).status).toBe(403);
   });
 });
 

@@ -256,10 +256,19 @@ export interface StatusKunjungan {
   alasan_tidak_transaksi?: string;
 }
 
+/** Salesman mereset progres SKU Listed: hitungan di layarnya mulai dari `tanggal` (transaksi tidak dihapus). */
+export interface ResetProgres {
+  id: string;
+  kode_salesman: string;
+  tanggal: ISODate;
+  createdAt: string;
+}
+
 export interface Aktivitas {
   penagihan: Penagihan[];
   stok: CekStok[];
   po: PurchaseOrder[];
   kunjungan: StatusKunjungan[];
   retur: Retur[];
+  resetprogres: ResetProgres[];
 }

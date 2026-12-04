@@ -5,6 +5,7 @@ import {
   daftarSkuMSL,
   indexMsl,
   indexTransaksi,
+  labelWarning,
   ringkasPrincipal,
   teksTerakhirOrder,
   type KonteksMSL,
@@ -46,7 +47,8 @@ const histori: HistoriSales[] = [
 const ctx = (po: PurchaseOrder[] = []): KonteksMSL => ({ produk, mslIdx: indexMsl(msl), trxIdx: indexTransaksi(histori, po) });
 const kode = (list: { kode_sku: string }[]) => list.map((s) => s.kode_sku);
 
-describe('MSL: SKU Listing & Warning', () => {
+describe('MSL: SKU Listing & Warning bulanan', () => {
+  // D = 9 Nov 2026 → periode progres mulai 1 Nov. Semua order di histori jatuh sebelum 1 Nov.
   const list = daftarSkuMSL(ctx(), 'MT001', D);
   const sku = (k: string) => list.find((s) => s.kode_sku === k)!;
 
@@ -54,19 +56,22 @@ describe('MSL: SKU Listing & Warning', () => {
     expect(kode(list).sort()).toEqual(['DAN-1', 'DAN-2', 'HUK-1', 'YUP-1', 'YUP-2']);
   });
 
-  it('order terakhir 45 hari lalu → warning + teks informatif', () => {
-    expect(sku('DAN-1')).toMatchObject({ warning: 'NO_ORDER_30', hariSejak: 45, lastOrder: '2026-09-25' });
+  it('order terakhir sebelum awal bulan → "belum order bulan ini" + teks informatif', () => {
+    expect(sku('DAN-1')).toMatchObject({ warning: 'BELUM_PERIODE', hariSejak: 45, lastOrder: '2026-09-25' });
     expect(teksTerakhirOrder(sku('DAN-1'))).toBe('Terakhir order: 25 Sep 2026 (45 hari lalu)');
+    // 30 hari lalu (10 Okt) bukan lagi "aman": ukurannya bulan kalender, bukan 30 hari.
+    expect(sku('DAN-2').warning).toBe('BELUM_PERIODE');
   });
 
-  it('batas: tepat 30 hari aman, 31 hari warning', () => {
-    expect(sku('DAN-2').warning).toBeNull();
-    expect(sku('YUP-1').warning).toBe('NO_ORDER_30');
+  it('order di bulan berjalan menghilangkan warning', () => {
+    const baru = daftarSkuMSL({ produk, mslIdx: indexMsl(msl), trxIdx: indexTransaksi([...histori, h('MT001', 'DAN-2', 7)]) }, 'MT001', D);
+    expect(baru.find((s) => s.kode_sku === 'DAN-2')!.warning).toBeNull();
   });
 
   it('listed tapi belum pernah dibeli → warning "Belum pernah order"', () => {
     expect(sku('HUK-1')).toMatchObject({ warning: 'BELUM_PERNAH', lastOrder: null, hariSejak: null });
     expect(teksTerakhirOrder(sku('HUK-1'))).toBe('Belum pernah order');
+    expect(labelWarning('BELUM_PERIODE')).toBe('Belum order bulan ini');
   });
 
   it('SKU tidak listed yang pernah dibeli tampil tanpa warning', () => {
@@ -79,12 +84,11 @@ describe('MSL: SKU Listing & Warning', () => {
 
   it('counter per divisi & compliance toko', () => {
     expect(ringkasPrincipal(list)).toEqual([
-      { principal: 'Danone', total: 2, listed: 2, warning: 1 },
+      { principal: 'Danone', total: 2, listed: 2, warning: 2 },
       { principal: 'Huki', total: 1, listed: 1, warning: 1 },
       { principal: 'Yupi', total: 2, listed: 1, warning: 1 },
     ]);
-    // Tidak ada order di November (D = 9 Nov) → progres bulan ini 0, walau 1 SKU masih aman di batas 30 hari.
-    expect(compliance(list)).toEqual({ listed: 4, warning: 3, belumPernah: 1, aktif: 1, persen: 25, bulanIni: 0, persenBulan: 0 });
+    expect(compliance(list)).toEqual({ listed: 4, warning: 4, belumPernah: 1, aktif: 0, persen: 0 });
   });
 
   it('toko tanpa MSL & histori → daftar kosong, compliance 100%', () => {
@@ -93,29 +97,40 @@ describe('MSL: SKU Listing & Warning', () => {
   });
 });
 
-describe('MSL: progres bulan kalender', () => {
+describe('MSL: periode bulan kalender dan reset manual', () => {
   // Listed aktif di MT001: DAN-1, DAN-2, YUP-1, HUK-1 (DAN-3 nonaktif, YUP-2 tidak listed).
-  const hitung = (histori: HistoriSales[], hari: string, keranjang: Record<string, number> = {}) =>
-    daftarSkuMSL({ produk, mslIdx: indexMsl(msl), trxIdx: indexTransaksi(histori) }, 'MT001', hari, keranjang);
+  const hitung = (histori: HistoriSales[], hari: string, keranjang: Record<string, number> = {}, mulai?: string) =>
+    daftarSkuMSL({ produk, mslIdx: indexMsl(msl), trxIdx: indexTransaksi(histori) }, 'MT001', hari, keranjang, mulai);
   const order = (tgl: string, sku = 'DAN-2'): HistoriSales => ({ kode_toko: 'MT001', kode_sku: sku, tanggal_po: tgl, qty: 1 });
 
-  it('order 30 Nov dihitung di November; di 1 Des progres mulai 0 tetapi warning 30 hari tetap aman', () => {
-    expect(compliance(hitung([order('2026-11-30')], '2026-11-30')).bulanIni).toBe(1);
+  it('order 30 Nov dihitung di November; di 1 Des progres mulai 0 lagi', () => {
+    expect(compliance(hitung([order('2026-11-30')], '2026-11-30')).aktif).toBe(1);
     const des = hitung([order('2026-11-30')], '2026-12-01');
-    expect(compliance(des).bulanIni).toBe(0);
-    expect(compliance(des).persenBulan).toBe(0);
-    expect(des.find((s) => s.kode_sku === 'DAN-2')).toMatchObject({ hariSejak: 1, warning: null, bulanIni: false });
+    expect(compliance(des).aktif).toBe(0);
+    expect(des.find((s) => s.kode_sku === 'DAN-2')).toMatchObject({ hariSejak: 1, warning: 'BELUM_PERIODE' });
   });
 
   it('order tanggal 1 langsung dihitung; bulan sama beda tahun tidak tercampur', () => {
-    expect(compliance(hitung([order('2026-12-01')], '2026-12-01')).bulanIni).toBe(1);
-    expect(compliance(hitung([order('2025-12-05')], '2026-12-01')).bulanIni).toBe(0);
+    expect(compliance(hitung([order('2026-12-01')], '2026-12-01')).aktif).toBe(1);
+    expect(compliance(hitung([order('2025-12-05')], '2026-12-01')).aktif).toBe(0);
   });
 
-  it('keranjang PO ikut dihitung; hanya SKU listed yang masuk hitungan', () => {
-    expect(compliance(hitung([], '2026-12-01', { 'HUK-1': 2 })).bulanIni).toBe(1);
-    // YUP-2 tidak listed, jadi tidak menambah progres walau diorder bulan ini.
-    expect(compliance(hitung([order('2026-12-01', 'YUP-2')], '2026-12-01')).bulanIni).toBe(0);
+  it('riwayat bulan lalu tetap bisa dilihat dengan memilih tanggal di bulan itu', () => {
+    const histori = [order('2026-11-20')];
+    expect(compliance(hitung(histori, '2026-11-25')).aktif).toBe(1);
+    expect(compliance(hitung(histori, '2026-12-05')).aktif).toBe(0);
+  });
+
+  it('reset manual: transaksi sebelum tanggal reset tidak dihitung, yang pada atau sesudahnya dihitung', () => {
+    const awal = hitung([order('2026-12-05')], '2026-12-20');
+    expect(compliance(awal).aktif).toBe(1);
+    expect(compliance(hitung([order('2026-12-05')], '2026-12-20', {}, '2026-12-10')).aktif).toBe(0);
+    expect(compliance(hitung([order('2026-12-10')], '2026-12-20', {}, '2026-12-10')).aktif).toBe(1);
+  });
+
+  it('keranjang PO ikut dihitung; SKU yang tidak listed tidak menambah progres', () => {
+    expect(compliance(hitung([], '2026-12-01', { 'HUK-1': 2 })).aktif).toBe(1);
+    expect(compliance(hitung([order('2026-12-01', 'YUP-2')], '2026-12-01')).aktif).toBe(0);
     expect(compliance(hitung([], '2026-12-01')).listed).toBe(4);
   });
 });
@@ -139,13 +154,13 @@ describe('MSL: warning dinamis setelah PO', () => {
     expect(s('DAN-1')).toMatchObject({ warning: null, hariSejak: 0, lastOrder: D });
     expect(teksTerakhirOrder(s('DAN-1'))).toBe('Terakhir order: 9 Nov 2026 (hari ini)');
     expect(s('HUK-1').warning).toBeNull();
-    expect(s('YUP-1').warning).toBe('NO_ORDER_30');
-    expect(compliance(list).warning).toBe(1);
+    expect(s('YUP-1').warning).toBe('BELUM_PERIODE');
+    expect(compliance(list).warning).toBe(2);
   });
 
   it('PO bertanggal setelah D tidak dihitung', () => {
     const list = daftarSkuMSL(ctx([po('2026-11-12', ['DAN-1'])]), 'MT001', D);
-    expect(list.find((x) => x.kode_sku === 'DAN-1')!.warning).toBe('NO_ORDER_30');
+    expect(list.find((x) => x.kode_sku === 'DAN-1')!.warning).toBe('BELUM_PERIODE');
   });
 });
 
@@ -153,11 +168,11 @@ describe('MSL: warning saat input PO (keranjang)', () => {
   it('SKU di keranjang: warning hilang (warningAwal tetap tercatat); compliance sebelum vs sesudah', () => {
     const list = daftarSkuMSL(ctx(), 'MT001', D, { 'DAN-1': 6, 'HUK-1': 0 });
     const s = (k: string) => list.find((x) => x.kode_sku === k)!;
-    expect(s('DAN-1')).toMatchObject({ diPO: true, warning: null, warningAwal: 'NO_ORDER_30' });
+    expect(s('DAN-1')).toMatchObject({ diPO: true, warning: null, warningAwal: 'BELUM_PERIODE' });
     expect(s('HUK-1')).toMatchObject({ diPO: false, warning: 'BELUM_PERNAH' }); // qty 0 = tidak dihitung
-    expect(compliance(list, 'sebelum')).toMatchObject({ warning: 3, aktif: 1, persen: 25 });
-    expect(compliance(list)).toMatchObject({ warning: 2, aktif: 2, persen: 50 });
+    expect(compliance(list, 'sebelum')).toMatchObject({ warning: 4, aktif: 0, persen: 0 });
+    expect(compliance(list)).toMatchObject({ warning: 3, aktif: 1, persen: 25 });
     // Urutan: warning tersisa tetap di atas, lalu SKU yang masuk PO.
-    expect(kode(list).slice(0, 3)).toEqual(['HUK-1', 'YUP-1', 'DAN-1']);
+    expect(kode(list).slice(0, 3)).toEqual(['HUK-1', 'YUP-1', 'DAN-2']);
   });
 });

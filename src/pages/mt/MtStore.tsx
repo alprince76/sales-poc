@@ -246,9 +246,9 @@ function InputPOStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => voi
 // ───────────────────────── 2. Cek MSL ─────────────────────────
 
 function CekMslStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => void }) {
-  const { D } = useSalesSession();
+  const { D, kode: sales } = useSalesSession();
   const [sp, setSp] = useSearchParams();
-  const list = useMslToko(kodeToko, D);
+  const list = useMslToko(kodeToko, D, true, sales);
   const before = compliance(list, 'sebelum');
   const after = compliance(list);
   const principal = ringkasPrincipal(list);
@@ -272,7 +272,7 @@ function CekMslStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => void
       <Card className="p-4">
         <div className="flex items-end justify-between gap-3">
           <div>
-            <div className="text-xs font-medium uppercase text-slate-500">SKU Listed aktif</div>
+            <div className="text-xs font-medium uppercase text-slate-500">SKU Listed sudah transaksi bulan ini</div>
             <div className="text-2xl font-bold tabular text-slate-900">
               {after.aktif}/{after.listed} <span className="text-base font-semibold text-slate-500">SKU</span>
             </div>
@@ -291,7 +291,7 @@ function CekMslStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => void
 
       {after.warning > 0 && (
         <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">
-          Ada <span className="font-semibold">{after.warning} SKU listed</span> yang belum ditransaksikan di PO ini. Tawarkan ke toko, lalu tekan <span className="font-semibold">+ PO</span>.
+          Ada <span className="font-semibold">{after.warning} SKU listed</span> yang belum transaksi bulan ini. Tawarkan ke toko, lalu tekan <span className="font-semibold">+ PO</span>.
         </p>
       )}
 
@@ -359,7 +359,7 @@ function SummaryStep({ kodeToko, onGo }: { kodeToko: string; onGo: (s: Step) => 
   const nav = useNavigate();
   const toast = useToast();
   const v = usePOToko(kodeToko);
-  const list = useMslToko(kodeToko, D);
+  const list = useMslToko(kodeToko, D, true, sales);
   const before = compliance(list, 'sebelum');
   const after = compliance(list);
   const sisa = list.filter((s) => s.warning);
