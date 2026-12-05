@@ -267,10 +267,13 @@ function UploadCard({ kartu }: { kartu: Kartu }) {
       gabung = (terbaru) => hitung(terbaru as unknown[]).rows as DataSet[typeof tipe];
       catatan.push(`${g.baru.toLocaleString('id-ID')} baris baru, ${g.diperbarui.toLocaleString('id-ID')} diperbarui, ${g.tetap.toLocaleString('id-ID')} data lama tetap.`);
       if (g.pindahChannel) catatan.push(`${g.pindahChannel} toko sebelumnya terdaftar di channel lain, sekarang dipindah ke ${channel}.`);
+      if (g.gandaDalamFile) catatan.push(`${g.gandaDalamFile.toLocaleString('id-ID')} baris ganda di file (kunci sama) digabung jadi satu.`);
+      if (g.duplikatLama) catatan.push(`${g.duplikatLama.toLocaleString('id-ID')} baris ganda lama dibersihkan.`);
     } else if (tipe === 'master' && channel) {
       const g = gabungMaster(raw.master, valid as MasterToko[], channel);
       rows = g.rows as DataSet[typeof tipe];
       if (g.dipaksa) catatan.push(`${g.dipaksa} baris ber-channel lain disimpan sebagai ${channel}.`);
+      if (g.dobel) catatan.push(`${g.dobel.toLocaleString('id-ID')} baris ganda di file (toko dan salesman sama) digabung jadi satu.`);
     } else if (tipe === 'pjp' && channel) {
       const g = gabungPjp(raw.pjp, valid as Kunjungan[], channel, raw.master);
       rows = g.rows as DataSet[typeof tipe];
@@ -431,6 +434,7 @@ function UploadCard({ kartu }: { kartu: Kartu }) {
               Saat disimpan: <b className="text-emerald-700">{pratinjau.baru.toLocaleString('id-ID')} baru</b> ·{' '}
               <b className="text-brand-700">{pratinjau.diperbarui.toLocaleString('id-ID')} diperbarui</b> · {pratinjau.tetap.toLocaleString('id-ID')} data lama tetap
               {pratinjau.sama > 0 && <> · {pratinjau.sama.toLocaleString('id-ID')} sama (tidak berubah)</>}
+              {pratinjau.gandaDalamFile > 0 && <> · {pratinjau.gandaDalamFile.toLocaleString('id-ID')} baris ganda di file digabung</>}
             </p>
           )}
           <label className="mt-2 flex items-start gap-2 text-xs text-slate-600">

@@ -50,7 +50,8 @@ export function kunciBaris(tipe: TipeData, r: Record<string, unknown>): string |
   const k = (v: unknown) => normKode(String(v ?? ''));
   switch (tipe) {
     case 'master':
-      return k(r.kode_toko);
+      // Outlet MT boleh dipegang beberapa salesman: satu baris per toko + salesman. GT: satu salesman per toko.
+      return String(r.channel ?? '').trim().toUpperCase() === 'MT' ? `${k(r.kode_toko)}|${k(r.kode_salesman)}` : k(r.kode_toko);
     case 'rovi':
       return String(r.no_faktur ?? '').trim().toUpperCase();
     case 'produk':
@@ -77,7 +78,7 @@ export function cekDuplikat(tipe: TipeData, rows: Record<string, unknown>[], bar
   const i = rows.findIndex((r, idx) => idx !== kecuali && kunciBaris(tipe, r) === key);
   if (i < 0) return null;
   const label: Partial<Record<TipeData, string>> = {
-    master: 'Kode toko',
+    master: String(baris.channel ?? '').trim().toUpperCase() === 'MT' ? 'Kombinasi toko + salesman' : 'Kode toko',
     rovi: 'No faktur',
     produk: 'Kode SKU',
     rules: 'Kode SKU',

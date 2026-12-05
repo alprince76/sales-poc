@@ -7,6 +7,7 @@ import { bentangPjp } from './lib/pjp';
 import { awalBulan } from './lib/progres';
 import { arsipkanPO as arsipkanDaftar, poAktif, poArsip as saringArsip, pulihkanPO as pulihkanDaftar } from './lib/arsip';
 import { cacheCocok } from './lib/cache';
+import { daftarSalesman } from './lib/salesman';
 import { addDays, todayJakarta } from './lib/dates';
 import { gabungProduk, indexAvgOrder, type ProdukLengkap } from './lib/order';
 import { bacaDataSet, bacaWorkbook, SEMUA_TIPE, type TipeData } from './lib/parse';
@@ -791,11 +792,7 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     const chToko = new Map<string, Channel>();
     for (const m of data.master) chToko.set(normKode(m.kode_toko), m.channel === 'MT' ? 'MT' : 'GT');
     const channelToko = (k: string): Channel => chToko.get(normKode(k)) ?? 'GT';
-    const seen = new Map<string, { nama: string; channel: Channel }>();
-    for (const r of [...data.master, ...data.pjp]) {
-      const k = normKode(r.kode_salesman);
-      if (!seen.has(k)) seen.set(k, { nama: r.nama_salesman, channel: channelToko(r.kode_toko) });
-    }
+    const seen = daftarSalesman(data.master, data.pjp, channelToko);
     return {
       data,
       fakturIdx: indexFaktur(data.rovi),

@@ -192,6 +192,8 @@ export function ringkasUpload(
     baris: [
       { label: 'Salesman', nilai: String(sales.size) },
       { label: 'Toko', nilai: masterKode.size.toLocaleString('id-ID') },
+      // Toko MT boleh dipegang beberapa salesman: jumlah relasi bisa lebih banyak dari jumlah toko.
+      ...(data.master.length !== masterKode.size ? [{ label: 'Relasi toko-salesman', nilai: data.master.length.toLocaleString('id-ID') }] : []),
     ],
     warning,
   };
@@ -201,14 +203,19 @@ export function ringkasUpload(
 export type ChannelUpload = 'GT' | 'MT';
 const chOf = (m: { channel?: string }): ChannelUpload => (String(m.channel ?? '').trim().toUpperCase() === 'MT' ? 'MT' : 'GT');
 
-/** Ganti hanya toko channel `channel`; toko channel lain dipertahankan. Semua baris baru dipaksa ke `channel`. */
-export function gabungMaster(lama: MasterToko[], baru: MasterToko[], channel: ChannelUpload): { rows: MasterToko[]; dipaksa: number } {
+/**
+ * Ganti hanya toko channel `channel`; toko channel lain dipertahankan. Semua baris baru dipaksa ke `channel`.
+ * `dobel` = baris di file dengan kunci yang sama (MT: toko + salesman) yang digabung jadi satu; yang terakhir dipakai.
+ */
+export function gabungMaster(lama: MasterToko[], baru: MasterToko[], channel: ChannelUpload): { rows: MasterToko[]; dipaksa: number; dobel: number } {
   let dipaksa = 0;
-  const masuk = baru.map((m) => {
+  const unik = new Map<string, MasterToko>();
+  for (const m of baru) {
     if (m.channel !== undefined && chOf(m) !== channel) dipaksa++;
-    return { ...m, channel };
-  });
-  return { rows: [...lama.filter((m) => chOf(m) !== channel), ...masuk], dipaksa };
+    const r = { ...m, channel };
+    unik.set(kunciBaris('master', r as unknown as Record<string, unknown>) ?? String(unik.size), r);
+  }
+  return { rows: [...lama.filter((m) => chOf(m) !== channel), ...unik.values()], dipaksa, dobel: baru.length - unik.size };
 }
 
 /**
@@ -240,6 +247,10 @@ export interface HasilUpsert<T> {
   tetap: number;
   /** Store: toko yang sebelumnya terdaftar di channel lain lalu dipindah ke channel kartu ini. */
   pindahChannel: number;
+  /** Baris di file dengan kunci yang sama dengan baris sebelumnya di file itu (digabung jadi satu, yang terakhir dipakai). */
+  gandaDalamFile: number;
+  /** Store: baris ganda (kunci sama) di data lama yang dibersihkan. */
+  duplikatLama: number;
 }
 
 /** Kunci upsert per tipe (null = tidak bisa digabung → baris selalu ditambah). Histori: toko + SKU + tanggal PO. */
@@ -254,29 +265,63 @@ const samaJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
  * Gabungkan baris file ke data lama. Store GT/MT: baris file dipaksa ke channel kartu.
  * Urutan data lama dipertahankan; baris baru di belakang.
  */
-export function gabungUpsert<T>(tipe: TipeData, lama: readonly T[], file: readonly T[], channel?: ChannelUpload): HasilUpsert<T> {
+export function gabungUpsert<T>(tipe: TipeData, lama0: readonly T[], file: readonly T[], channel?: ChannelUpload): HasilUpsert<T> {
   const masuk = (tipe === 'master' && channel ? file.map((m) => ({ ...(m as object), channel }) as T) : [...file]);
+  const tokoDari = (r: T) => normKode(String((r as { kode_toko?: string }).kode_toko ?? ''));
+  // Store: baris lama dengan kunci yang sama (sisa upload lama yang ganda) digabung jadi satu supaya tidak ada yang tertinggal.
+  let lama = lama0;
+  let duplikatLama = 0;
+  if (tipe === 'master') {
+    const lihat = new Set<string>();
+    lama = lama0.filter((r) => {
+      const k = kunciUpsert(tipe, r as Record<string, unknown>);
+      if (k === null) return true;
+      if (lihat.has(k)) {
+        duplikatLama++;
+        return false;
+      }
+      lihat.add(k);
+      return true;
+    });
+  }
   const posLama = new Map<string, number>();
+  const posLain = new Map<string, number>(); // Store: baris lama di channel lain (untuk toko yang dipindah channel)
   lama.forEach((r, i) => {
     const k = kunciUpsert(tipe, r as Record<string, unknown>);
     if (k !== null && !posLama.has(k)) posLama.set(k, i);
+    if (tipe === 'master' && channel && chOf(r as { channel?: string }) !== channel && !posLain.has(tokoDari(r))) posLain.set(tokoDari(r), i);
   });
   const rows = [...lama];
   const disentuh = new Set<number>();
+  const lihatFile = new Set<string>();
   let baru = 0;
   let diperbarui = 0;
   let sama = 0;
   let pindahChannel = 0;
+  let gandaDalamFile = 0;
   for (const r of masuk) {
     const k = kunciUpsert(tipe, r as Record<string, unknown>);
-    const i = k === null ? undefined : posLama.get(k);
+    if (k !== null) {
+      if (lihatFile.has(k)) gandaDalamFile++;
+      lihatFile.add(k);
+    }
+    let i = k === null ? undefined : posLama.get(k);
+    if (i === undefined && k !== null && tipe === 'master' && channel) {
+      // Toko yang sebelumnya terdaftar di channel lain: baris lamanya digantikan (dipindah ke channel kartu ini).
+      const p = posLain.get(tokoDari(r));
+      if (p !== undefined) {
+        i = p;
+        posLain.delete(tokoDari(r));
+        posLama.set(k, p);
+        pindahChannel++;
+      }
+    }
     if (i === undefined) {
       rows.push(r);
       if (k !== null) posLama.set(k, rows.length - 1);
       baru++;
       continue;
     }
-    if (tipe === 'master' && channel && chOf(rows[i] as { channel?: string }) !== channel) pindahChannel++;
     if (samaJson(rows[i], r)) sama++;
     else {
       rows[i] = r;
@@ -285,5 +330,5 @@ export function gabungUpsert<T>(tipe: TipeData, lama: readonly T[], file: readon
     disentuh.add(i);
   }
   const tetap = lama.length - [...disentuh].filter((i) => i < lama.length).length;
-  return { rows, baru, diperbarui, sama, tetap, pindahChannel };
+  return { rows, baru, diperbarui, sama, tetap, pindahChannel, gandaDalamFile, duplikatLama };
 }
