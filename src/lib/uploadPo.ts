@@ -1,7 +1,7 @@
 /**
  * Upload PO dari Excel (aplikasi sales):
- * - GT: satu file berisi PO semua toko hari itu → dikelompokkan per toko → 1 PO per toko.
- * - MT: satu file untuk toko yang sedang dibuka → mengisi keranjang PO toko itu.
+ * - GT dan MT banyak toko: satu file berisi PO banyak toko → dikelompokkan per toko + tanggal → 1 PO per toko.
+ * - MT per toko: satu file untuk toko yang sedang dibuka → mengisi keranjang PO toko itu.
  * Harga selalu mengikuti harga SKU di aplikasi (sama dengan input manual).
  */
 import * as XLSX from 'xlsx';
@@ -33,7 +33,16 @@ export interface GrupPo {
   total: number;
   /** Tidak bisa disubmit (mis. melebihi limit kredit). */
   ditolak: string | null;
+  /** Toko ini sudah punya PO di tanggal yang sama (upload ulang file yang sama bisa membuat PO dobel). */
+  sudahPo: boolean;
   peringatan: string[];
+}
+
+export const kunciGrup = (g: Pick<GrupPo, 'kode_toko' | 'tanggal'>) => `${g.kode_toko}|${g.tanggal}`;
+
+/** Toko yang tercentang otomatis: bisa disubmit dan belum punya PO di tanggal yang sama. */
+export function pilihAwal(grup: readonly GrupPo[]): Set<string> {
+  return new Set(grup.filter((g) => !g.ditolak && g.items.length > 0 && !g.sudahPo).map(kunciGrup));
 }
 export interface HasilPo {
   kolomHilang: string[];
@@ -147,7 +156,8 @@ export function bacaFilePo(ws: XLSX.WorkSheet, ctx: KonteksPo): HasilPo {
     const kredit = ctx.channel === 'GT' ? cekKredit(outlet, ctx.outstanding?.(g.kode_toko) ?? 0, v.total) : null;
     const peringatan: string[] = [];
     if (kredit?.peringatan) peringatan.push(kredit.peringatan);
-    if (ctx.sudahPo?.(g.kode_toko, g.tanggal)) peringatan.push('Toko ini sudah punya PO di tanggal yang sama');
+    const sudahPo = !!ctx.sudahPo?.(g.kode_toko, g.tanggal);
+    if (sudahPo) peringatan.push('Toko ini sudah punya PO di tanggal yang sama');
     const nMoq = Object.keys(v.catatanItem).length;
     if (nMoq) peringatan.push(`${nMoq} SKU di bawah min. order (catatan)`);
     return {
@@ -157,6 +167,7 @@ export function bacaFilePo(ws: XLSX.WorkSheet, ctx: KonteksPo): HasilPo {
       items: v.items,
       total: v.total,
       ditolak: kredit && !kredit.boleh ? kredit.alasan : null,
+      sudahPo,
       peringatan,
     };
   });
@@ -173,17 +184,17 @@ export function tokoSalesman(master: readonly MasterToko[], pjp: readonly { kode
   return out;
 }
 
-/** Template upload PO + sheet Petunjuk. */
-export function templatePo(channel: ChannelPo, contoh: { kode_toko?: string; kode_sku: string; qty: number }[], D: ISODate): XLSX.WorkBook {
+/** Template upload PO + sheet Petunjuk. `banyakToko`: file berisi banyak toko (default GT); MT per toko tanpa kolom toko. */
+export function templatePo(channel: ChannelPo, contoh: { kode_toko?: string; kode_sku: string; qty: number }[], D: ISODate, banyakToko = channel === 'GT'): XLSX.WorkBook {
   const wb = XLSX.utils.book_new();
-  const header = channel === 'GT' ? ['tanggal', 'kode_toko', 'kode_sku', 'qty', 'satuan'] : ['kode_sku', 'qty', 'satuan'];
-  const rows = contoh.map((c) => (channel === 'GT' ? [D, c.kode_toko ?? '', c.kode_sku, c.qty, 'PCS'] : [c.kode_sku, c.qty, 'PCS']));
+  const header = banyakToko ? ['tanggal', 'kode_toko', 'kode_sku', 'qty', 'satuan'] : ['kode_sku', 'qty', 'satuan'];
+  const rows = contoh.map((c) => (banyakToko ? [D, c.kode_toko ?? '', c.kode_sku, c.qty, 'PCS'] : [c.kode_sku, c.qty, 'PCS']));
   const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
   ws['!cols'] = header.map(() => ({ wch: 14 }));
   XLSX.utils.book_append_sheet(wb, ws, 'PO');
   const petunjuk = XLSX.utils.aoa_to_sheet([
     ['Kolom', 'Wajib', 'Keterangan'],
-    ...(channel === 'GT'
+    ...(banyakToko
       ? [
           ['tanggal', 'opsional', 'Tanggal PO (DD-MM-YYYY / YYYY-MM-DD). Kosong = tanggal yang dipilih di aplikasi.'],
           ['kode_toko', 'WAJIB', 'Kode toko. Satu file boleh berisi banyak toko; 1 PO dibuat per toko.'],
@@ -194,7 +205,11 @@ export function templatePo(channel: ChannelPo, contoh: { kode_toko?: string; kod
     ['satuan', 'opsional', 'PCS (default) atau CAR (dikali isi karton).'],
     [],
     ['Harga mengikuti harga SKU di aplikasi. Baris dengan toko + SKU yang sama dijumlahkan.'],
-    channel === 'GT' ? ['Toko di luar coverage Anda dan toko yang melebihi limit kredit tidak ikut dibuat.'] : ['Semua baris masuk ke keranjang PO toko yang sedang dibuka.'],
+    channel === 'GT'
+      ? ['Toko di luar coverage Anda dan toko yang melebihi limit kredit tidak ikut dibuat.']
+      : banyakToko
+        ? ['Toko di luar coverage Anda tidak ikut dibuat. Toko yang sudah punya PO di tanggal yang sama tidak tercentang otomatis.']
+        : ['Semua baris masuk ke keranjang PO toko yang sedang dibuka.'],
   ]);
   petunjuk['!cols'] = [{ wch: 12 }, { wch: 10 }, { wch: 80 }];
   XLSX.utils.book_append_sheet(wb, petunjuk, 'Petunjuk');

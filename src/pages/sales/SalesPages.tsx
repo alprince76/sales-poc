@@ -3,6 +3,7 @@ import { KotakAkunSales } from './SalesLayout';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useKunjungan, KunjunganPanel } from '../../components/KunjunganPanel';
+import { UploadPoBanyakToko } from '../../components/UploadPoSheet';
 import { BayarBadge } from '../../components/DetailTokoView';
 import { FakturCard, PenagihanSheet, usePenagihanTerakhir } from '../../components/Penagihan';
 import { Badge, Card, EmptyState, Field, Input, SectionTitle, Segmented, Select, StatusTokoBadge, SummaryCard, cn } from '../../components/ui';
@@ -332,6 +333,7 @@ export function AktivitasPage() {
     <>
       <SalesHeader title="Aktivitas" />
       <SalesBody>
+        <UploadPoBanyakToko channel="GT" />
         <div className="space-y-2">
           <Segmented block label="Periode resume" value={mode} onChange={setMode} options={[{ value: 'hari', label: 'Hari ini' }, { value: 'bulan', label: 'Bulan ini' }]} />
           {mode === 'bulan' && (

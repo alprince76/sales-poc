@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import { gabungProduk } from './order';
 import { bacaWorkbook } from './parse';
 import type { MasterToko } from './types';
-import { bacaFilePo, templatePo, tokoSalesman, type KonteksPo } from './uploadPo';
+import { bacaFilePo, kunciGrup, pilihAwal, templatePo, tokoSalesman, type KonteksPo } from './uploadPo';
 
 const produk = gabungProduk(
   [
@@ -94,5 +94,43 @@ describe('upload PO GT', () => {
     expect(mt.error).toEqual([]);
     expect(mt.grup).toHaveLength(1);
     expect(mt.grup[0]).toMatchObject({ kode_toko: 'MT00001', ditolak: null });
+  });
+});
+
+describe('upload PO MT banyak toko', () => {
+  const mtCtx: KonteksPo = { ...ctx, channel: 'MT', sudahPo: (k) => k === 'A01329', outstanding: () => 0 };
+
+  it('dikelompokkan per toko, toko di luar coverage ditolak, CAR dikali isi karton, tanpa cek kredit', () => {
+    const h = bacaFilePo(
+      ws([
+        ['kode_toko', 'kode_sku', 'qty', 'satuan'],
+        ['A01329', '114608', 1, 'CAR'],
+        ['A00001', '122121', 100000, 'PCS'],
+        ['B00001', '122121', 1, 'PCS'],
+        ['P99', '555555', 1, 'PCS'],
+      ]),
+      mtCtx,
+    );
+    expect(h.grup.map((g) => g.kode_toko).sort()).toEqual(['A00001', 'A01329']);
+    expect(h.grup.find((g) => g.kode_toko === 'A01329')!.items[0].qty).toBe(12);
+    expect(h.grup.every((g) => g.ditolak === null)).toBe(true);
+    expect(h.error.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('pilihAwal: toko yang sudah punya PO di tanggal sama dan toko ditolak tidak tercentang', () => {
+    const h = bacaFilePo(ws([['kode_toko', 'kode_sku', 'qty'], ['A01329', '114608', 1], ['A00001', '122121', 1]]), mtCtx);
+    const pilih = pilihAwal(h.grup);
+    expect(h.grup.find((g) => g.kode_toko === 'A01329')!.sudahPo).toBe(true);
+    expect([...pilih]).toEqual(['A00001|2026-11-17']);
+    const gt = bacaFilePo(ws([['kode_toko', 'kode_sku', 'qty'], ['A00001', '122121', 100]]), { ...ctx, sudahPo: () => false });
+    expect(gt.grup[0].ditolak).not.toBeNull();
+    expect(pilihAwal(gt.grup).has(kunciGrup(gt.grup[0]))).toBe(false);
+  });
+
+  it('template MT banyak toko punya kolom kode_toko dan bisa di-upload balik', () => {
+    const wb = bacaWorkbook(XLSX.write(templatePo('MT', [{ kode_toko: 'A00001', kode_sku: '122121', qty: 2 }], '2026-11-17', true), { type: 'array', bookType: 'xlsx' }));
+    const h = bacaFilePo(wb.Sheets.PO, mtCtx);
+    expect(h).toMatchObject({ error: [], kolomHilang: [] });
+    expect(h.grup).toHaveLength(1);
   });
 });

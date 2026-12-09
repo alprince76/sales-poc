@@ -1,17 +1,18 @@
 /**
  * Upload PO dari Excel di aplikasi sales.
- * GT: satu file berisi PO banyak toko → pratinjau per toko → Submit semua (1 PO per toko).
- * MT: satu file untuk toko yang sedang dibuka → isi keranjang PO toko itu.
+ * GT dan MT tanpa toko terbuka (banyak toko): satu file berisi PO banyak toko → pratinjau per toko (bisa dicentang) → Submit (1 PO per toko).
+ * MT dari halaman toko: satu file untuk toko yang sedang dibuka → isi keranjang PO toko itu.
  */
-import { AlertTriangle, Download, FileSpreadsheet, Upload } from 'lucide-react';
+import { AlertTriangle, Download, FileSpreadsheet, FileUp, Upload } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
+import { useIzin } from '../auth';
 import * as XLSX from 'xlsx';
 import { normKode } from '../lib/billing';
 import { formatTanggal } from '../lib/dates';
 import { formatRupiah } from '../lib/format';
 import { bacaWorkbook } from '../lib/parse';
 import { cekJenisFile, pesanBacaFile } from '../lib/pesan';
-import { bacaFilePo, templatePo, tokoSalesman, type ChannelPo, type HasilPo } from '../lib/uploadPo';
+import { bacaFilePo, kunciGrup, pilihAwal, templatePo, tokoSalesman, type ChannelPo, type HasilPo } from '../lib/uploadPo';
 import { useSalesSession } from '../pages/sales/session';
 import { newId, useData } from '../state';
 import { Badge, Button, cn, Sheet, useToast } from './ui';
@@ -25,6 +26,9 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
   const [hasil, setHasil] = useState<HasilPo | null>(null);
   const [gagal, setGagal] = useState<string | null>(null);
   const [jalan, setJalan] = useState(false);
+  const [pilih, setPilih] = useState<Set<string>>(new Set());
+  // Banyak toko: GT, atau MT tanpa toko yang sedang dibuka. MT dari halaman toko tetap mengisi keranjang.
+  const banyak = channel === 'GT' || !kodeToko;
   const daftarProduk = channel === 'MT' ? produkMT : produk;
   const aktif = useMemo(() => daftarProduk.filter((p) => p.status_aktif !== false), [daftarProduk]);
   const tokoBoleh = useMemo(() => tokoSalesman(data.master, data.pjp, sales), [data.master, data.pjp, sales]);
@@ -37,6 +41,7 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
   const reset = () => {
     setFile(null);
     setHasil(null);
+    setPilih(new Set());
     setGagal(null);
     if (input.current) input.current.value = '';
   };
@@ -67,6 +72,7 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
       if (h.kolomHilang.length) return setGagal(`Kolom ${h.kolomHilang.join(', ')} tidak ditemukan. Pakai tombol "Unduh template" supaya formatnya pasti cocok.`);
       if (!h.totalBaris) return setGagal('Tidak ada baris PO di file. Pastikan data ada di bawah baris judul kolom.');
       setHasil(h);
+      setPilih(pilihAwal(h.grup));
     } catch (e) {
       const p = pesanBacaFile(e);
       setGagal(`${p.judul}. ${p.saran}`);
@@ -76,11 +82,10 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
   const unduhTemplate = () => {
     const contohToko = [...tokoBoleh].slice(0, 2);
     const contohSku = aktif.slice(0, 2);
-    const contoh =
-      channel === 'GT'
-        ? contohToko.flatMap((t) => contohSku.map((p, i) => ({ kode_toko: t, kode_sku: p.kode_sku, qty: (i + 1) * 3 })))
-        : contohSku.map((p, i) => ({ kode_sku: p.kode_sku, qty: (i + 1) * 3 }));
-    XLSX.writeFile(templatePo(channel, contoh, D), `Template_PO_${channel}${kodeToko ? `_${kodeToko}` : ''}.xlsx`);
+    const contoh = banyak
+      ? contohToko.flatMap((t) => contohSku.map((p, i) => ({ kode_toko: t, kode_sku: p.kode_sku, qty: (i + 1) * 3 })))
+      : contohSku.map((p, i) => ({ kode_sku: p.kode_sku, qty: (i + 1) * 3 }));
+    XLSX.writeFile(templatePo(channel, contoh, D, banyak), `Template_PO_${channel}${banyak ? '_banyak_toko' : `_${kodeToko}`}.xlsx`);
   };
 
   const unduhError = () => {
@@ -90,14 +95,16 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
     XLSX.writeFile(wb, `PO_perlu_diperbaiki.xlsx`);
   };
 
-  const siap = hasil?.grup.filter((g) => !g.ditolak && g.items.length) ?? [];
+  // Banyak toko: hanya yang tercentang. MT per toko: satu grup.
+  const siap = hasil?.grup.filter((g) => !g.ditolak && g.items.length && (!banyak || pilih.has(kunciGrup(g)))) ?? [];
+  const dilewatiToko = (hasil?.grup.length ?? 0) - siap.length;
   const totalSiap = siap.reduce((t, g) => t + g.total, 0);
 
   const simpan = () => {
     if (!hasil || !siap.length || jalan) return;
     setJalan(true);
     try {
-      if (channel === 'MT' && kodeToko) {
+      if (!banyak && kodeToko) {
         for (const i of siap[0].items) setQtyKeranjang(kodeToko, i.kode_sku, i.qty);
         toast(`${siap[0].items.length} SKU masuk keranjang${hasil.error.length ? ` · ${hasil.error.length} baris dilewati` : ''}`);
       } else {
@@ -113,9 +120,9 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
             ...(g.peringatan.some((p) => /blokir/i.test(p)) ? { berpotensi_tidak_release: true } : {}),
             createdAt: new Date().toISOString(),
           });
-          tandai(sales, g.kode_toko, g.tanggal, 'po', 'SELESAI');
+          if (channel === 'GT') tandai(sales, g.kode_toko, g.tanggal, 'po', 'SELESAI');
         }
-        toast(`${siap.length} PO tersimpan · ${formatRupiah(totalSiap)}`);
+        toast(`${siap.length} PO tersimpan · ${formatRupiah(totalSiap)}${dilewatiToko > 0 ? ` · ${dilewatiToko} toko dilewati` : ''}`);
       }
       tutup();
     } finally {
@@ -127,19 +134,19 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
     <Sheet
       open={open}
       onClose={tutup}
-      title={channel === 'GT' ? 'Upload PO (Excel)' : 'Upload PO toko ini (Excel)'}
+      title={banyak ? 'Upload PO banyak toko (Excel)' : 'Upload PO toko ini (Excel)'}
       footer={
         hasil ? (
           <Button block size="lg" onClick={simpan} disabled={!siap.length || jalan}>
-            {channel === 'MT' ? `Masukkan ${siap[0]?.items.length ?? 0} SKU ke keranjang` : `Submit ${siap.length} PO · ${formatRupiah(totalSiap)}`}
+            {!banyak ? `Masukkan ${siap[0]?.items.length ?? 0} SKU ke keranjang` : `Submit ${siap.length} PO · ${formatRupiah(totalSiap)}`}
           </Button>
         ) : undefined
       }
     >
       <div className="space-y-3">
         <p className="text-sm text-slate-600">
-          {channel === 'GT'
-            ? 'Satu file berisi PO semua toko hari ini (kolom kode_toko, kode_sku, qty). Dibuat 1 PO per toko atas nama Anda; harga mengikuti harga SKU.'
+          {banyak
+            ? 'Satu file berisi PO banyak toko (kolom kode_toko, kode_sku, qty, satuan; tanggal opsional). Dibuat 1 PO per toko atas nama Anda; harga mengikuti harga SKU. Toko yang sudah punya PO di tanggal yang sama tidak tercentang otomatis.'
             : 'Satu file berisi SKU dan qty untuk toko ini. Item masuk keranjang, lalu lanjut Cek SKU Listed dan Submit seperti biasa.'}
         </p>
         <div className="grid grid-cols-2 gap-2">
@@ -196,9 +203,26 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
 
             <ul className="space-y-2">
               {hasil.grup.map((g) => (
-                <li key={`${g.kode_toko}|${g.tanggal}`} className={cn('rounded-xl border p-3', g.ditolak ? 'border-red-200 bg-red-50/40' : 'border-slate-200')}>
+                <li key={kunciGrup(g)} className={cn('rounded-xl border p-3', g.ditolak ? 'border-red-200 bg-red-50/40' : 'border-slate-200')}>
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
+                    {banyak && (
+                      <input
+                        type="checkbox"
+                        aria-label={`Ikut disubmit: ${g.nama_toko}`}
+                        className="mt-1 h-5 w-5 shrink-0 accent-brand-600"
+                        disabled={!!g.ditolak || !g.items.length}
+                        checked={pilih.has(kunciGrup(g)) && !g.ditolak}
+                        onChange={() =>
+                          setPilih((prev) => {
+                            const n = new Set(prev);
+                            if (n.has(kunciGrup(g))) n.delete(kunciGrup(g));
+                            else n.add(kunciGrup(g));
+                            return n;
+                          })
+                        }
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
                       <div className="truncate font-semibold text-slate-900">{g.nama_toko}</div>
                       <div className="text-xs text-slate-500">
                         {g.kode_toko} · {formatTanggal(g.tanggal)} · {g.items.length} SKU
@@ -228,5 +252,29 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
         )}
       </div>
     </Sheet>
+  );
+}
+
+
+
+/** Tombol + sheet upload PO banyak toko untuk halaman Aktivitas salesman (GT dan MT). Hanya untuk akun yang boleh membuat PO. */
+export function UploadPoBanyakToko({ channel }: { channel: ChannelPo }) {
+  const bolehPO = useIzin(channel === 'GT' ? 'app.gt' : 'app.mt').tambah;
+  const [buka, setBuka] = useState(false);
+  if (!bolehPO) return null;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setBuka(true)}
+        className={cn(
+          'flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold shadow-card hover:bg-slate-50',
+          channel === 'MT' ? 'text-violet-700' : 'text-brand-700',
+        )}
+      >
+        <FileUp size={16} /> Upload PO banyak toko (Excel)
+      </button>
+      <UploadPoSheet open={buka} onClose={() => setBuka(false)} channel={channel} />
+    </>
   );
 }

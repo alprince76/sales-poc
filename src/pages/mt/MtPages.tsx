@@ -2,6 +2,7 @@ import { Activity, AlertTriangle, CalendarX2, CheckCircle2, ChevronRight, Packag
 import { KotakAkunSales } from '../sales/SalesLayout';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { UploadPoBanyakToko } from '../../components/UploadPoSheet';
 import { Badge, Button, Card, cn, EmptyState, Field, Input, ProgressBar, SectionTitle, Segmented, Select, Sheet, SummaryCard, useToast } from '../../components/ui';
 import { normKode } from '../../lib/billing';
 import { bulanDari, formatBulan, formatTanggal, todayJakarta } from '../../lib/dates';
@@ -356,6 +357,7 @@ export function MtAktivitasPage() {
     <>
       <SalesHeader title="Aktivitas" badge={<MtBadge />} />
       <SalesBody>
+        <UploadPoBanyakToko channel="MT" />
         <div className="grid grid-cols-2 gap-2">
           <SummaryCard label="Toko order" value={`${rows.filter((r) => tokoPO.has(r.kode_toko)).length}/${rows.length}`} accent="green" />
           <SummaryCard label="SKU Listed aktif" value={`${listed ? Math.round(((listed - warning) / listed) * 100) : 100}%`} accent="green" />
