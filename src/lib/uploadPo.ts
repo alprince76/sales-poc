@@ -13,8 +13,9 @@ import type { ItemPO, MasterToko } from './types';
 
 export type ChannelPo = 'GT' | 'MT';
 
-const ALIAS: Record<'kode_toko' | 'kode_sku' | 'qty' | 'satuan' | 'tanggal', string[]> = {
-  kode_toko: ['kode_toko', 'kode_outlet', 'outlet', 'no_outlet', 'kd_outlet', 'cust_code', 'cust_code1', 'customer', 'kode_customer', 'toko'],
+const ALIAS: Record<'kode_toko' | 'nama_toko' | 'kode_sku' | 'qty' | 'satuan' | 'tanggal', string[]> = {
+  kode_toko: ['kode_toko', 'kode_outlet', 'no_outlet', 'kd_outlet', 'cust_code', 'cust_code1', 'kode_customer'],
+  nama_toko: ['nama_toko', 'nama_outlet', 'nama_customer', 'nama', 'toko', 'outlet', 'customer', 'outlet_name', 'customer_name'],
   kode_sku: ['kode_sku', 'sku', 'kode_material', 'material', 'kode_barang', 'item_code', 'kode_produk', 'kode_item'],
   qty: ['qty', 'quantity', 'jumlah', 'qty_order', 'order', 'qty_pcs', 'pcs'],
   satuan: ['satuan', 'uom', 'unit'],
@@ -85,18 +86,37 @@ function petaHeader(aoa: unknown[][]): { i: number; pos: Partial<Record<keyof ty
   return terbaik;
 }
 
+/** Nama toko dibandingkan tanpa beda huruf besar/kecil, spasi ganda, dan tanda baca. */
+export const normNama = (s: unknown) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+
+/** Peta nama toko ternormalisasi → kode toko (hanya toko dalam coverage salesman). */
+function petaNamaToko(master: readonly MasterToko[], boleh: ReadonlySet<string>): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const m of master) {
+    const kode = normKode(m.kode_toko);
+    const nama = normNama(m.nama_toko);
+    if (!nama || !boleh.has(kode)) continue;
+    if (!out.has(nama)) out.set(nama, new Set());
+    out.get(nama)!.add(kode);
+  }
+  return out;
+}
+
 const kosong = (v: unknown) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
 
 export function bacaFilePo(ws: XLSX.WorkSheet, ctx: KonteksPo): HasilPo {
   const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true, defval: null, blankrows: true });
   const awal = XLSX.utils.decode_range(ws['!ref'] ?? 'A1').s.r + 1;
   const { i: iHeader, pos } = petaHeader(aoa);
-  const wajib: (keyof typeof ALIAS)[] = ctx.tokoTetap ? ['kode_sku', 'qty'] : ['kode_toko', 'kode_sku', 'qty'];
-  const kolomHilang = wajib.filter((k) => pos[k] === undefined);
+  const wajib: (keyof typeof ALIAS)[] = ctx.tokoTetap ? ['kode_sku', 'qty'] : ['kode_sku', 'qty'];
+  const kolomHilang: string[] = wajib.filter((k) => pos[k] === undefined);
+  // Toko dikenali dari nama_toko atau kode_toko (salah satu cukup).
+  if (!ctx.tokoTetap && pos.nama_toko === undefined && pos.kode_toko === undefined) kolomHilang.unshift('nama_toko');
   if (kolomHilang.length) return { kolomHilang, grup: [], error: [], totalBaris: 0, dilewati: 0 };
 
   const byKode = new Map(ctx.produk.map((p) => [normKode(p.kode_sku), p]));
   const masterIdx = new Map(ctx.master.map((m) => [normKode(m.kode_toko), m]));
+  const namaKeKode = petaNamaToko(ctx.master, ctx.tokoBoleh);
   const error: ErrorPo[] = [];
   // toko|tanggal → (sku → qty)
   const kel = new Map<string, { kode_toko: string; tanggal: ISODate; qty: Map<string, number> }>();
@@ -108,19 +128,34 @@ export function bacaFilePo(ws: XLSX.WorkSheet, ctx: KonteksPo): HasilPo {
     const baris = awal + r;
     const sel = (k: keyof typeof ALIAS) => (pos[k] === undefined ? null : v[pos[k]!]);
     if (v.every(kosong)) continue;
-    // Baris TOTAL / subtotal: tanpa SKU (dan tanpa toko untuk GT) → dilewati.
-    if (kosong(sel('kode_sku')) && (ctx.tokoTetap || kosong(sel('kode_toko')))) {
+    // Baris TOTAL / subtotal: tanpa SKU (dan tanpa toko untuk banyak toko) → dilewati.
+    if (kosong(sel('kode_sku')) && (ctx.tokoTetap || (kosong(sel('kode_toko')) && kosong(sel('nama_toko'))))) {
       dilewati++;
       continue;
     }
     totalBaris++;
     const alasan: string[] = [];
-    const kodeToko = normKode(ctx.tokoTetap ?? String(sel('kode_toko') ?? ''));
+    // Kolom bernama "outlet"/"toko" kadang berisi kode, jadi isi kolom nama juga dicoba sebagai kode.
+    let kodeToko = normKode(ctx.tokoTetap ?? String(sel('kode_toko') ?? ''));
+    if (!ctx.tokoTetap && !kodeToko && ctx.tokoBoleh.has(normKode(String(sel('nama_toko') ?? '')))) kodeToko = normKode(String(sel('nama_toko')));
     const kodeSku = normKode(String(sel('kode_sku') ?? ''));
     const p = byKode.get(kodeSku);
     if (!ctx.tokoTetap) {
-      if (!kodeToko) alasan.push('Kode toko kosong');
-      else if (!ctx.tokoBoleh.has(kodeToko)) alasan.push(`Toko ${kodeToko} bukan toko Anda (tidak ada di coverage salesman)`);
+      const namaIsi = String(sel('nama_toko') ?? '').trim();
+      if (kodeToko && ctx.tokoBoleh.has(kodeToko)) {
+        // Kode dikenal → dipakai langsung.
+      } else if (namaIsi) {
+        // Acuan nama toko (kode tiap akun bisa beda): cocokkan ke toko dalam coverage salesman.
+        const kandidat = [...(namaKeKode.get(normNama(namaIsi)) ?? [])];
+        if (kandidat.length === 1) kodeToko = kandidat[0];
+        else if (kandidat.length > 1) alasan.push(`Nama toko "${namaIsi}" ada lebih dari satu; tambahkan kolom kode_toko`);
+        else {
+          const kata = normNama(namaIsi).split(' ').filter((w) => w.length > 2);
+          const mirip = [...namaKeKode.keys()].filter((n) => kata.length && kata.every((w) => n.includes(w))).slice(0, 3);
+          alasan.push(`Toko "${namaIsi}" tidak ditemukan di toko Anda${mirip.length ? `. Mungkin: ${mirip.join(', ')}` : ''}`);
+        }
+      } else if (!kodeToko) alasan.push('Nama toko kosong');
+      else alasan.push(`Toko ${kodeToko} bukan toko Anda (tidak ada di coverage salesman)`);
     }
     if (!kodeSku) alasan.push('Kode SKU kosong');
     else if (!p) alasan.push(`SKU ${kodeSku} tidak ada di Master SKU`);
@@ -185,10 +220,10 @@ export function tokoSalesman(master: readonly MasterToko[], pjp: readonly { kode
 }
 
 /** Template upload PO + sheet Petunjuk. `banyakToko`: file berisi banyak toko (default GT); MT per toko tanpa kolom toko. */
-export function templatePo(channel: ChannelPo, contoh: { kode_toko?: string; kode_sku: string; qty: number }[], D: ISODate, banyakToko = channel === 'GT'): XLSX.WorkBook {
+export function templatePo(channel: ChannelPo, contoh: { nama_toko?: string; kode_sku: string; qty: number }[], D: ISODate, banyakToko = channel === 'GT'): XLSX.WorkBook {
   const wb = XLSX.utils.book_new();
-  const header = banyakToko ? ['tanggal', 'kode_toko', 'kode_sku', 'qty', 'satuan'] : ['kode_sku', 'qty', 'satuan'];
-  const rows = contoh.map((c) => (banyakToko ? [D, c.kode_toko ?? '', c.kode_sku, c.qty, 'PCS'] : [c.kode_sku, c.qty, 'PCS']));
+  const header = banyakToko ? ['tanggal', 'nama_toko', 'kode_sku', 'qty', 'satuan'] : ['kode_sku', 'qty', 'satuan'];
+  const rows = contoh.map((c) => (banyakToko ? [D, c.nama_toko ?? '', c.kode_sku, c.qty, 'PCS'] : [c.kode_sku, c.qty, 'PCS']));
   const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
   ws['!cols'] = header.map(() => ({ wch: 14 }));
   XLSX.utils.book_append_sheet(wb, ws, 'PO');
@@ -197,7 +232,8 @@ export function templatePo(channel: ChannelPo, contoh: { kode_toko?: string; kod
     ...(banyakToko
       ? [
           ['tanggal', 'opsional', 'Tanggal PO (DD-MM-YYYY / YYYY-MM-DD). Kosong = tanggal yang dipilih di aplikasi.'],
-          ['kode_toko', 'WAJIB', 'Kode toko. Satu file boleh berisi banyak toko; 1 PO dibuat per toko.'],
+          ['nama_toko', 'WAJIB', 'Nama toko persis seperti di aplikasi (huruf besar/kecil tidak masalah). Satu file boleh berisi banyak toko; 1 PO dibuat per toko.'],
+          ['kode_toko', 'opsional', 'Hanya bila ada nama toko kembar: tambahkan kolom ini sebagai pembeda.'],
         ]
       : []),
     ['kode_sku', 'WAJIB', 'Kode SKU di Master SKU.'],

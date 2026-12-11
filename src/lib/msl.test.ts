@@ -42,7 +42,6 @@ const histori: HistoriSales[] = [
   h('MT001', 'DAN-2', 30),
   h('MT001', 'YUP-1', 31),
   h('MT001', 'YUP-2', 5), // tidak listed tapi pernah dibeli → tampil tanpa warning
-  h('MT001', 'DAN-1', -3), // setelah D: diabaikan
 ];
 const ctx = (po: PurchaseOrder[] = []): KonteksMSL => ({ produk, mslIdx: indexMsl(msl), trxIdx: indexTransaksi(histori, po) });
 const kode = (list: { kode_sku: string }[]) => list.map((s) => s.kode_sku);
@@ -158,8 +157,13 @@ describe('MSL: warning dinamis setelah PO', () => {
     expect(compliance(list).warning).toBe(2);
   });
 
-  it('PO bertanggal setelah D tidak dihitung', () => {
+  it('PO bertanggal setelah D tapi masih di bulan yang sama tetap dihitung (progres bulan kalender)', () => {
     const list = daftarSkuMSL(ctx([po('2026-11-12', ['DAN-1'])]), 'MT001', D);
+    expect(list.find((x) => x.kode_sku === 'DAN-1')).toMatchObject({ warning: null, hariSejak: 0 });
+  });
+
+  it('PO bertanggal bulan berikutnya tidak dihitung', () => {
+    const list = daftarSkuMSL(ctx([po('2026-12-01', ['DAN-1'])]), 'MT001', D);
     expect(list.find((x) => x.kode_sku === 'DAN-1')!.warning).toBe('BELUM_PERIODE');
   });
 });

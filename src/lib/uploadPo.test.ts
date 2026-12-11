@@ -83,11 +83,11 @@ describe('upload PO GT', () => {
   });
 
   it('kolom wajib tidak ada → kolomHilang', () => {
-    expect(bacaFilePo(ws([['sku', 'qty'], ['114608', 1]]), ctx).kolomHilang).toEqual(['kode_toko']);
+    expect(bacaFilePo(ws([['sku', 'qty'], ['114608', 1]]), ctx).kolomHilang).toEqual(['nama_toko']);
   });
 
   it('template GT & MT bisa langsung di-upload balik tanpa error', () => {
-    const wbGt = bacaWorkbook(XLSX.write(templatePo('GT', [{ kode_toko: 'A01329', kode_sku: '114608', qty: 3 }], '2026-11-17'), { type: 'array', bookType: 'xlsx' }));
+    const wbGt = bacaWorkbook(XLSX.write(templatePo('GT', [{ nama_toko: 'AL FAZZA', kode_sku: '114608', qty: 3 }], '2026-11-17'), { type: 'array', bookType: 'xlsx' }));
     expect(bacaFilePo(wbGt.Sheets.PO, ctx)).toMatchObject({ error: [], kolomHilang: [] });
     const wbMt = bacaWorkbook(XLSX.write(templatePo('MT', [{ kode_sku: '122121', qty: 2 }], '2026-11-17'), { type: 'array', bookType: 'xlsx' }));
     const mt = bacaFilePo(wbMt.Sheets.PO, { ...ctx, channel: 'MT', tokoTetap: 'MT00001' });
@@ -128,9 +128,55 @@ describe('upload PO MT banyak toko', () => {
   });
 
   it('template MT banyak toko punya kolom kode_toko dan bisa di-upload balik', () => {
-    const wb = bacaWorkbook(XLSX.write(templatePo('MT', [{ kode_toko: 'A00001', kode_sku: '122121', qty: 2 }], '2026-11-17', true), { type: 'array', bookType: 'xlsx' }));
+    const wb = bacaWorkbook(XLSX.write(templatePo('MT', [{ nama_toko: 'KECIL', kode_sku: '122121', qty: 2 }], '2026-11-17', true), { type: 'array', bookType: 'xlsx' }));
     const h = bacaFilePo(wb.Sheets.PO, mtCtx);
     expect(h).toMatchObject({ error: [], kolomHilang: [] });
     expect(h.grup).toHaveLength(1);
+  });
+});
+
+describe('upload PO banyak toko: acuan nama toko', () => {
+  const ctxNama: KonteksPo = { ...ctx, sudahPo: () => false };
+  const kodeGrup = (rows: unknown[][], c = ctxNama) => bacaFilePo(ws(rows), c);
+
+  it('hanya nama_toko: dikelompokkan ke kode toko salesman; huruf, spasi, tanda baca tidak masalah', () => {
+    const h = kodeGrup([
+      ['nama_toko', 'kode_sku', 'qty'],
+      ['al fazza', '114608', 1],
+      ['  AL-FAZZA ', '122121', 2],
+      ['Kecil', '122121', 1],
+    ]);
+    expect(h.error).toEqual([]);
+    expect(h.grup.map((g) => g.kode_toko).sort()).toEqual(['A00001', 'A01329']);
+    expect(h.grup.find((g) => g.kode_toko === 'A01329')!.items).toHaveLength(2);
+  });
+
+  it('nama tidak ada → error dengan saran; toko milik salesman lain tidak cocok', () => {
+    const h = kodeGrup([
+      ['nama_toko', 'kode_sku', 'qty'],
+      ['AL FAZZ', '114608', 1],
+      ['AL', '114608', 1],
+      ['MILIK YUDHA', '114608', 1],
+    ]);
+    expect(h.grup).toHaveLength(0);
+    expect(h.error).toHaveLength(3);
+    expect(h.error[0].alasan).toContain('Mungkin: AL FAZZA');
+    expect(h.error[1].alasan).toContain('tidak ditemukan');
+    expect(h.error[2].alasan).toContain('tidak ditemukan');
+  });
+
+  it('nama kembar dalam coverage → minta kode_toko; dengan kode_toko tetap bisa', () => {
+    const m2 = [...master, { kode_salesman: '000032', nama_salesman: 'Jajang', kode_toko: 'A09999', nama_toko: 'Al Fazza' }] as MasterToko[];
+    const c2: KonteksPo = { ...ctxNama, master: m2, tokoBoleh: tokoSalesman(m2, [], '000032') };
+    const h = kodeGrup([['nama_toko', 'kode_sku', 'qty'], ['AL FAZZA', '114608', 1]], c2);
+    expect(h.error[0].alasan).toContain('lebih dari satu');
+    const h2 = kodeGrup([['nama_toko', 'kode_toko', 'kode_sku', 'qty'], ['AL FAZZA', 'A09999', '114608', 1]], c2);
+    expect(h2.error).toEqual([]);
+    expect(h2.grup[0].kode_toko).toBe('A09999');
+  });
+
+  it('kolom kode_toko saja tetap bekerja; kolom "Outlet" berisi kode juga dikenali', () => {
+    expect(kodeGrup([['kode_toko', 'kode_sku', 'qty'], ['A01329', '114608', 1]]).grup[0].kode_toko).toBe('A01329');
+    expect(kodeGrup([['Outlet', 'SKU', 'Qty'], ['A01329', '114608', 1]]).grup[0].kode_toko).toBe('A01329');
   });
 });

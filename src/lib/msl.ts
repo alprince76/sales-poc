@@ -5,7 +5,7 @@
  * Dinamis: PO yang disubmit di aplikasi ikut dihitung sebagai transaksi → warning langsung hilang.
  */
 import { normKode } from './billing';
-import { diffDays, formatTanggal, type ISODate } from './dates';
+import { addDays, diffDays, formatTanggal, geserBulan, type ISODate } from './dates';
 import type { ProdukLengkap } from './order';
 import { awalBulan } from './progres';
 import type { HistoriSales, MslListing, PurchaseOrder } from './types';
@@ -44,12 +44,16 @@ export function indexTransaksi(histori: readonly HistoriSales[], po: readonly Pu
   return idx;
 }
 
-/** Tanggal transaksi terakhir ≤ D per SKU untuk satu toko. */
+/** Tanggal terakhir di bulan D (PO bertanggal setelah D, tapi masih di bulan yang sama, tetap dihitung transaksi bulan ini). */
+const akhirBulan = (D: ISODate): ISODate => addDays(`${geserBulan(D.slice(0, 7), 1)}-01`, -1);
+
+/** Tanggal transaksi terakhir per SKU untuk satu toko, sampai akhir bulan D. */
 export function lastOrderToko(idx: IndexTransaksi, kodeToko: string, D: ISODate): Map<string, ISODate> {
   const out = new Map<string, ISODate>();
+  const batas = akhirBulan(D);
   for (const [sku, tgl] of idx.get(normKode(kodeToko)) ?? []) {
     let last: ISODate | null = null;
-    for (const t of tgl) if (t <= D && (!last || t > last)) last = t;
+    for (const t of tgl) if (t <= batas && (!last || t > last)) last = t;
     if (last) out.set(sku, last);
   }
   return out;
@@ -105,7 +109,7 @@ export function daftarSkuMSL(ctx: KonteksMSL, kodeToko: string, D: ISODate, kera
     const isListed = listed.has(p.kode_sku);
     const lo = last.get(p.kode_sku) ?? null;
     if (!isListed && !lo) continue;
-    const hariSejak = lo ? diffDays(D, lo) : null;
+    const hariSejak = lo ? Math.max(0, diffDays(D, lo)) : null;
     const warningAwal = nilaiWarning(isListed, lo, mulai);
     const diPO = (keranjang[p.kode_sku] ?? 0) > 0;
     out.push({ ...p, listed: isListed, lastOrder: lo, hariSejak, warningAwal, warning: diPO ? null : warningAwal, diPO });
