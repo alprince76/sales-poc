@@ -5,7 +5,7 @@ import { Badge, Card, DateNav, Input, ProgressBar, Segmented, Select, SummaryCar
 import { hitungKunjungan, indexFaktur, nilaiFaktur, normKode, type FakturDinilai } from '../../lib/billing';
 import { ringkasPenagihan } from '../../lib/collection';
 import { addDays, bulanDari, formatBulan, geserBulan, todayJakarta, type ISODate } from '../../lib/dates';
-import { formatRupiah } from '../../lib/format';
+import { formatDesimal2, formatRupiah } from '../../lib/format';
 import { ringkasPO } from '../../lib/order';
 import { progres } from '../../lib/visit';
 import { compliance, daftarSkuMSL } from '../../lib/msl';
@@ -125,7 +125,7 @@ export function DashboardGTPage() {
     (a, r) => ({ kunjungan: a.kunjungan + r.kunjungan, selesai: a.selesai + r.selesai, diAkhir: a.diAkhir + r.diAkhir, ec: a.ec + r.ec, item: a.item + r.totalItem, nilai: a.nilai + r.nilai }),
     { kunjungan: 0, selesai: 0, diAkhir: 0, ec: 0, item: 0, nilai: 0 },
   );
-  const perEc = (item: number, ec: number) => (ec ? (Math.round((item / ec) * 10) / 10).toLocaleString('id-ID') : '0');
+  const perEc = (item: number, ec: number) => formatDesimal2(ec ? item / ec : 0);
 
   const aging = useMemo(() => {
     const f = data.rovi
@@ -190,7 +190,7 @@ export function DashboardGTPage() {
                   <td className="whitespace-nowrap text-right tabular font-medium text-emerald-700">{formatRupiah(r.diAkhir)}</td>
                   <td className="text-right tabular">{r.ec}</td>
                   <td className="text-right tabular">{r.totalItem}</td>
-                  <td className="text-right tabular">{r.itemPerEc.toLocaleString('id-ID')}</td>
+                  <td className="text-right tabular">{formatDesimal2(r.itemPerEc)}</td>
                   <td className="whitespace-nowrap text-right tabular">{formatRupiah(r.nilai)}</td>
                 </tr>
               ))}
@@ -251,7 +251,7 @@ export function DashboardGTPage() {
                 <td className="whitespace-nowrap text-right tabular">{formatRupiah(r.belumTertagih)}</td>
                 <td className="text-right tabular">{r.ec}</td>
                 <td className="text-right tabular">{r.totalItem}</td>
-                <td className="text-right tabular">{r.itemPerEc.toLocaleString('id-ID')}</td>
+                <td className="text-right tabular">{formatDesimal2(r.itemPerEc)}</td>
                 <td className="whitespace-nowrap text-right tabular">{formatRupiah(r.poNilai)}</td>
               </tr>
             ))}

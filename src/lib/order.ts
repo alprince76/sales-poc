@@ -298,5 +298,5 @@ export function ringkasPO(po: readonly Pick<PurchaseOrder, 'kode_toko' | 'items'
     for (const i of p.items) if (itemMemenuhiMoq(i, produk, ch)) totalItem++;
   }
   const ec = toko.size;
-  return { ec, totalItem, itemPerEc: ec ? Math.round((totalItem / ec) * 10) / 10 : 0, nilai };
+  return { ec, totalItem, itemPerEc: ec ? Math.round((totalItem / ec) * 100) / 100 : 0, nilai };
 }

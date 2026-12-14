@@ -219,11 +219,21 @@ export function tokoSalesman(master: readonly MasterToko[], pjp: readonly { kode
   return out;
 }
 
-/** Template upload PO + sheet Petunjuk. `banyakToko`: file berisi banyak toko (default GT); MT per toko tanpa kolom toko. */
-export function templatePo(channel: ChannelPo, contoh: { nama_toko?: string; kode_sku: string; qty: number }[], D: ISODate, banyakToko = channel === 'GT'): XLSX.WorkBook {
+/**
+ * Template upload PO + sheet Petunjuk. `banyakToko`: file berisi banyak toko (default GT); MT per toko tanpa kolom toko.
+ * GT banyak toko juga punya kolom kode_toko (pembeda nama kembar) + sheet "Daftar Toko" dari `daftarToko`.
+ */
+export function templatePo(
+  channel: ChannelPo,
+  contoh: { kode_toko?: string; nama_toko?: string; kode_sku: string; qty: number }[],
+  D: ISODate,
+  banyakToko = channel === 'GT',
+  daftarToko: readonly { kode_toko: string; nama_toko: string }[] = [],
+): XLSX.WorkBook {
+  const pakaiKode = banyakToko && channel === 'GT';
   const wb = XLSX.utils.book_new();
-  const header = banyakToko ? ['tanggal', 'nama_toko', 'kode_sku', 'qty', 'satuan'] : ['kode_sku', 'qty', 'satuan'];
-  const rows = contoh.map((c) => (banyakToko ? [D, c.nama_toko ?? '', c.kode_sku, c.qty, 'PCS'] : [c.kode_sku, c.qty, 'PCS']));
+  const header = banyakToko ? ['tanggal', ...(pakaiKode ? ['kode_toko'] : []), 'nama_toko', 'kode_sku', 'qty', 'satuan'] : ['kode_sku', 'qty', 'satuan'];
+  const rows = contoh.map((c) => (banyakToko ? [D, ...(pakaiKode ? [c.kode_toko ?? ''] : []), c.nama_toko ?? '', c.kode_sku, c.qty, 'PCS'] : [c.kode_sku, c.qty, 'PCS']));
   const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
   ws['!cols'] = header.map(() => ({ wch: 14 }));
   XLSX.utils.book_append_sheet(wb, ws, 'PO');
@@ -232,8 +242,15 @@ export function templatePo(channel: ChannelPo, contoh: { nama_toko?: string; kod
     ...(banyakToko
       ? [
           ['tanggal', 'opsional', 'Tanggal PO (DD-MM-YYYY / YYYY-MM-DD). Kosong = tanggal yang dipilih di aplikasi.'],
-          ['nama_toko', 'WAJIB', 'Nama toko persis seperti di aplikasi (huruf besar/kecil tidak masalah). Satu file boleh berisi banyak toko; 1 PO dibuat per toko.'],
-          ['kode_toko', 'opsional', 'Hanya bila ada nama toko kembar: tambahkan kolom ini sebagai pembeda.'],
+          ...(pakaiKode
+            ? [
+                ['kode_toko', 'WAJIB salah satu', 'Kode toko (lihat sheet Daftar Toko). Dipakai lebih dulu; wajib bila ada nama toko kembar.'],
+                ['nama_toko', 'WAJIB salah satu', 'Nama toko seperti di aplikasi. Satu file boleh berisi banyak toko; 1 PO dibuat per toko.'],
+              ]
+            : [
+                ['nama_toko', 'WAJIB', 'Nama toko persis seperti di aplikasi (huruf besar/kecil tidak masalah). Satu file boleh berisi banyak toko; 1 PO dibuat per toko.'],
+                ['kode_toko', 'opsional', 'Hanya bila ada nama toko kembar: tambahkan kolom ini sebagai pembeda.'],
+              ]),
         ]
       : []),
     ['kode_sku', 'WAJIB', 'Kode SKU di Master SKU.'],
@@ -247,7 +264,12 @@ export function templatePo(channel: ChannelPo, contoh: { nama_toko?: string; kod
         ? ['Toko di luar coverage Anda tidak ikut dibuat. Toko yang sudah punya PO di tanggal yang sama tidak tercentang otomatis.']
         : ['Semua baris masuk ke keranjang PO toko yang sedang dibuka.'],
   ]);
-  petunjuk['!cols'] = [{ wch: 12 }, { wch: 10 }, { wch: 80 }];
+  petunjuk['!cols'] = [{ wch: 12 }, { wch: 16 }, { wch: 80 }];
   XLSX.utils.book_append_sheet(wb, petunjuk, 'Petunjuk');
+  if (pakaiKode && daftarToko.length) {
+    const daftar = XLSX.utils.aoa_to_sheet([['kode_toko', 'nama_toko'], ...daftarToko.map((t) => [t.kode_toko, t.nama_toko])]);
+    daftar['!cols'] = [{ wch: 16 }, { wch: 44 }];
+    XLSX.utils.book_append_sheet(wb, daftar, 'Daftar Toko');
+  }
   return wb;
 }

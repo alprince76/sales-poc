@@ -82,12 +82,16 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
   const unduhTemplate = () => {
     // Contoh memakai nama toko asli salesman (kode toko beda tiap akun).
     const namaToko = new Map(data.master.map((m) => [normKode(m.kode_toko), m.nama_toko]));
-    const contohToko = [...tokoBoleh].map((k) => namaToko.get(k)).filter((n): n is string => !!n).slice(0, 2);
+    const daftarToko = [...tokoBoleh]
+      .map((k) => ({ kode_toko: k, nama_toko: namaToko.get(k) ?? '' }))
+      .filter((t) => t.nama_toko)
+      .sort((a, b) => a.nama_toko.localeCompare(b.nama_toko));
+    const contohToko = daftarToko.slice(0, 2);
     const contohSku = aktif.slice(0, 2);
     const contoh = banyak
-      ? contohToko.flatMap((t) => contohSku.map((p, i) => ({ nama_toko: t, kode_sku: p.kode_sku, qty: (i + 1) * 3 })))
+      ? contohToko.flatMap((t) => contohSku.map((p, i) => ({ ...t, kode_sku: p.kode_sku, qty: (i + 1) * 3 })))
       : contohSku.map((p, i) => ({ kode_sku: p.kode_sku, qty: (i + 1) * 3 }));
-    XLSX.writeFile(templatePo(channel, contoh, D, banyak), `Template_PO_${channel}${banyak ? '_banyak_toko' : `_${kodeToko}`}.xlsx`);
+    XLSX.writeFile(templatePo(channel, contoh, D, banyak, daftarToko), `Template_PO_${channel}${banyak ? '_banyak_toko' : `_${kodeToko}`}.xlsx`);
   };
 
   const unduhError = () => {
@@ -159,7 +163,7 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
       <div className="space-y-3">
         <p className="text-sm text-slate-600">
           {banyak
-            ? 'Satu file berisi PO banyak toko (kolom nama_toko, kode_sku, qty, satuan; tanggal opsional). Dibuat 1 PO per toko atas nama Anda; harga mengikuti harga SKU. Toko yang sudah punya PO di tanggal yang sama tidak tercentang otomatis.'
+            ? `Satu file berisi PO banyak toko (kolom ${channel === 'GT' ? 'kode_toko / nama_toko' : 'nama_toko'}, kode_sku, qty, satuan; tanggal opsional). Dibuat 1 PO per toko atas nama Anda; harga mengikuti harga SKU. Toko yang sudah punya PO di tanggal yang sama tidak tercentang otomatis.`
             : 'Satu file berisi SKU dan qty untuk toko ini. Item masuk keranjang, lalu lanjut Cek SKU Listed dan Submit seperti biasa.'}
         </p>
         <div className="grid grid-cols-2 gap-2">

@@ -11,7 +11,7 @@ import { indexFaktur, normKode, ringkasTagihan, type FakturDinilai } from '../..
 import { daftarInkasso, type BarisInkasso } from '../../lib/inkasso';
 import { getPenagihanTerakhir, LABEL_STATUS_BAYAR, ringkasPenagihan } from '../../lib/collection';
 import { bulanDari, formatBulan, formatTanggal, geserBulan } from '../../lib/dates';
-import { formatRupiah } from '../../lib/format';
+import { formatDesimal2, formatRupiah } from '../../lib/format';
 import { ringkasPO } from '../../lib/order';
 import { progres } from '../../lib/visit';
 import { formatJam, formatTimestamp, latestUpdate, useData } from '../../state';
@@ -353,7 +353,7 @@ export function AktivitasPage() {
           <SummaryCard label="AR COLLECTION" value={formatRupiah(rp.terkumpul)} accent="green" />
           <SummaryCard label="TOTAL EC" value={rpo.ec} accent="brand" />
           <SummaryCard label="TOTAL ITEM" value={rpo.totalItem} accent="brand" hint="SKU memenuhi MOQ" />
-          <SummaryCard label="ITEM/EC" value={rpo.itemPerEc.toLocaleString('id-ID')} accent="brand" />
+          <SummaryCard label="ITEM/EC" value={formatDesimal2(rpo.itemPerEc)} accent="brand" />
           <SummaryCard label="TOTAL NILAI PO" value={formatRupiah(rpo.nilai)} accent="brand" />
         </div>
 

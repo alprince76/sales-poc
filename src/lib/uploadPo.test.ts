@@ -180,3 +180,23 @@ describe('upload PO banyak toko: acuan nama toko', () => {
     expect(kodeGrup([['Outlet', 'SKU', 'Qty'], ['A01329', '114608', 1]]).grup[0].kode_toko).toBe('A01329');
   });
 });
+
+describe('template GT banyak toko: kolom kode_toko + Daftar Toko', () => {
+  it('nama kembar bisa dibedakan lewat kode_toko dan template bisa di-upload balik', () => {
+    const m2 = [...master, { kode_salesman: '000032', nama_salesman: 'Jajang', kode_toko: 'A09999', nama_toko: 'AL FAZZA' }] as MasterToko[];
+    const c2: KonteksPo = { ...ctx, master: m2, tokoBoleh: tokoSalesman(m2, [], '000032'), sudahPo: () => false };
+    const daftar = [{ kode_toko: 'A09999', nama_toko: 'AL FAZZA' }];
+    const wb = bacaWorkbook(XLSX.write(templatePo('GT', [{ ...daftar[0], kode_sku: '122121', qty: 2 }], '2026-11-17', true, daftar), { type: 'array', bookType: 'xlsx' }));
+    expect(XLSX.utils.sheet_to_json(wb.Sheets.PO, { header: 1 })[0]).toEqual(['tanggal', 'kode_toko', 'nama_toko', 'kode_sku', 'qty', 'satuan']);
+    expect(XLSX.utils.sheet_to_json(wb.Sheets['Daftar Toko'])).toEqual(daftar);
+    const h = bacaFilePo(wb.Sheets.PO, c2);
+    expect(h.error).toEqual([]);
+    expect(h.grup.map((g) => g.kode_toko)).toEqual(['A09999']);
+  });
+
+  it('template MT tetap tanpa kode_toko dan tanpa Daftar Toko', () => {
+    const wb = templatePo('MT', [{ kode_toko: 'A00001', nama_toko: 'KECIL', kode_sku: '122121', qty: 2 }], '2026-11-17', true, [{ kode_toko: 'A00001', nama_toko: 'KECIL' }]);
+    expect(XLSX.utils.sheet_to_json(wb.Sheets.PO, { header: 1 })[0]).toEqual(['tanggal', 'nama_toko', 'kode_sku', 'qty', 'satuan']);
+    expect(wb.SheetNames).toEqual(['PO', 'Petunjuk']);
+  });
+});

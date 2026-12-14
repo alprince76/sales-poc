@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formatDesimal2 } from './format';
 import { hitungKunjungan, ringkasTagihan } from './billing';
 import { applyPenagihan, buatPenagihan, fakturOverdueTertahan, penagihanTerakhir, ringkasPenagihan, validasiPenagihan } from './collection';
 import {
@@ -270,6 +271,8 @@ describe('Total Item / EC', () => {
     expect(r.ec).toBe(2);
     expect(r.totalItem).toBe(3);
     expect(r.itemPerEc).toBe(1.5);
+    expect(formatDesimal2(1078 / 135)).toBe('7,99');
+    expect(formatDesimal2(8)).toBe('8,00');
     expect(r.nilai).toBe(300);
     expect(ringkasPO([], produk)).toEqual({ ec: 0, totalItem: 0, itemPerEc: 0, nilai: 0 });
   });
