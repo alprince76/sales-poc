@@ -101,6 +101,10 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
   const siap = hasil?.grup.filter((g) => !g.ditolak && g.items.length && (!banyak || pilih.has(kunciGrup(g)))) ?? [];
   const dilewatiToko = (hasil?.grup.length ?? 0) - siap.length;
   const totalSiap = siap.reduce((t, g) => t + g.total, 0);
+  // "Pilih semua" = semua toko yang bisa disubmit, termasuk yang sudah punya PO (diberi peringatan dobel).
+  const bisaDipilih = hasil?.grup.filter((g) => !g.ditolak && g.items.length) ?? [];
+  const semuaDipilih = bisaDipilih.length > 0 && siap.length === bisaDipilih.length;
+  const dobel = banyak ? siap.filter((g) => g.sudahPo).length : 0;
 
   const simpan = () => {
     if (!hasil || !siap.length || jalan) return;
@@ -139,9 +143,16 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
       title={banyak ? 'Upload PO banyak toko (Excel)' : 'Upload PO toko ini (Excel)'}
       footer={
         hasil ? (
-          <Button block size="lg" onClick={simpan} disabled={!siap.length || jalan}>
-            {!banyak ? `Masukkan ${siap[0]?.items.length ?? 0} SKU ke keranjang` : `Submit ${siap.length} PO · ${formatRupiah(totalSiap)}`}
-          </Button>
+          <>
+            {dobel > 0 && (
+              <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                {dobel} toko yang dicentang sudah punya PO di tanggal yang sama. Kalau disubmit, PO jadi dobel.
+              </p>
+            )}
+            <Button block size="lg" onClick={simpan} disabled={!siap.length || jalan}>
+              {!banyak ? `Masukkan ${siap[0]?.items.length ?? 0} SKU ke keranjang` : `Submit ${siap.length} PO · ${formatRupiah(totalSiap)}`}
+            </Button>
+          </>
         ) : undefined
       }
     >
@@ -201,6 +212,21 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
                   <Download size={12} /> Unduh daftar
                 </button>
               </div>
+            )}
+
+            {banyak && bisaDipilih.length > 0 && (
+              <label className="flex cursor-pointer items-center gap-2 px-3 py-1 text-sm font-semibold text-slate-800">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 shrink-0 accent-brand-600"
+                  checked={semuaDipilih}
+                  ref={(el) => {
+                    if (el) el.indeterminate = !semuaDipilih && siap.length > 0;
+                  }}
+                  onChange={() => setPilih(new Set(semuaDipilih ? [] : bisaDipilih.map(kunciGrup)))}
+                />
+                Pilih semua ({bisaDipilih.length} toko)
+              </label>
             )}
 
             <ul className="space-y-2">
