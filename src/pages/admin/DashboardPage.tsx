@@ -4,11 +4,11 @@ import { Link } from 'react-router-dom';
 import { Badge, Card, DateNav, Input, ProgressBar, Segmented, Select, SummaryCard } from '../../components/ui';
 import { hitungKunjungan, indexFaktur, nilaiFaktur, normKode, type FakturDinilai } from '../../lib/billing';
 import { ringkasPenagihan } from '../../lib/collection';
-import { addDays, bulanDari, formatBulan, geserBulan, todayJakarta, type ISODate } from '../../lib/dates';
+import { addDays, bulanDari, formatBulan, geserBulan, todayJakarta, formatTanggal, type ISODate } from '../../lib/dates';
 import { formatDesimal2, formatRupiah } from '../../lib/format';
 import { ringkasPO } from '../../lib/order';
 import { progres } from '../../lib/visit';
-import { compliance, daftarSkuMSL } from '../../lib/msl';
+import { compliance, daftarSkuMSL, ringkasPrincipal } from '../../lib/msl';
 import { DEFAULT_DATE, useData } from '../../state';
 import { AdminPage, Table } from './AdminLayout';
 
@@ -321,6 +321,7 @@ function useRingkasanMT(D: ISODate, bulan: string | null = null) {
             listed: c.listed,
             warning: c.warning,
             persen: c.persen,
+            principal: ringkasPrincipal(list).filter((p) => p.listed > 0),
             poCount: po.length,
             poNilai: po.reduce((a, p) => a + p.total, 0),
           };
@@ -330,6 +331,80 @@ function useRingkasanMT(D: ISODate, bulan: string | null = null) {
     const topSku = [...skuWarning].map(([kode, v]) => ({ kode, ...v })).sort((a, b) => b.toko - a.toko || a.nama.localeCompare(b.nama)).slice(0, 8);
     return { rows, topSku, masterIdx };
   }, [data.pjp, salesmen, aktivitas.po, produkMT, mslIdx, trxIdx, masterIdx, D, bulan]);
+}
+
+type BarisMT = ReturnType<typeof useRingkasanMT>['rows'][number];
+
+/** % SKU listed yang sudah transaksi per principal; klik principal → rincian per toko. */
+function AchievementPrincipal({ rows, periode }: { rows: readonly BarisMT[]; periode: string }) {
+  const [pilih, setPilih] = useState('');
+  const daftar = useMemo(() => {
+    const m = new Map<string, { listed: number; aktif: number; toko: { kode: string; nama: string; sr: string; listed: number; aktif: number }[] }>();
+    // Toko yang dipegang beberapa SR dihitung sekali.
+    for (const r of new Map(rows.map((x) => [x.kode_toko, x])).values())
+      for (const p of r.principal) {
+        const e = m.get(p.principal) ?? { listed: 0, aktif: 0, toko: [] };
+        e.listed += p.listed;
+        e.aktif += p.listed - p.warning;
+        e.toko.push({ kode: r.kode_toko, nama: r.nama_toko, sr: r.sr, listed: p.listed, aktif: p.listed - p.warning });
+        m.set(p.principal, e);
+      }
+    return [...m].map(([nama, v]) => ({ nama, ...v })).sort((a, b) => b.aktif / b.listed - a.aktif / a.listed || a.nama.localeCompare(b.nama));
+  }, [rows]);
+  const persen = (aktif: number, listed: number) => Math.round((aktif / listed) * 100);
+  const dipilih = daftar.find((p) => p.nama === pilih);
+  const toko = dipilih ? [...dipilih.toko].sort((a, b) => a.aktif / a.listed - b.aktif / b.listed || a.nama.localeCompare(b.nama)) : [];
+
+  return (
+    <Card className="mt-5 p-4">
+      <h2 className="font-semibold text-slate-900">Achievement Principal · {periode}</h2>
+      <p className="text-sm text-slate-500">SKU listed yang sudah transaksi di semua toko PJP. Klik principal untuk melihat per toko.</p>
+      {daftar.length === 0 ? (
+        <p className="mt-4 text-sm text-slate-500">Tidak ada SKU listed pada periode ini.</p>
+      ) : (
+        <ul className="mt-3 max-h-80 overflow-auto">
+          {daftar.map((p) => (
+            <li key={p.nama}>
+              <button
+                type="button"
+                aria-expanded={p.nama === pilih}
+                onClick={() => setPilih(p.nama === pilih ? '' : p.nama)}
+                className={`grid w-full grid-cols-[minmax(0,11rem)_1fr_9rem] items-center gap-3 rounded-lg px-2 py-2 text-left text-sm hover:bg-slate-50 ${p.nama === pilih ? 'bg-brand-50' : ''}`}
+              >
+                <span className="truncate font-medium text-slate-800">{p.nama}</span>
+                <ProgressBar value={p.aktif} max={p.listed} tone="green" />
+                <span className="text-right text-xs tabular text-slate-600">
+                  <b className="text-sm text-slate-900">{persen(p.aktif, p.listed)}%</b> · {p.aktif}/{p.listed}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {dipilih && (
+        <div className="mt-4 border-t border-slate-100 pt-3">
+          <h3 className="text-sm font-semibold text-slate-900">{dipilih.nama} per toko</h3>
+          <p className="text-xs text-slate-500">
+            {toko.filter((t) => t.aktif > 0).length} dari {toko.length} toko sudah transaksi · urut dari persentase terendah
+          </p>
+          <ul className="mt-2 max-h-96 space-y-1 overflow-auto">
+            {toko.map((t) => (
+              <li key={t.kode} className="grid grid-cols-[minmax(0,16rem)_1fr_9rem] items-center gap-3 px-2 py-1 text-sm">
+                <span className="min-w-0">
+                  <span className="block truncate text-slate-800">{t.nama}</span>
+                  <span className="text-xs text-slate-500">{t.sr}</span>
+                </span>
+                <ProgressBar value={t.aktif} max={t.listed} tone="green" />
+                <span className="text-right text-xs tabular text-slate-600">
+                  <b className="text-sm text-slate-900">{persen(t.aktif, t.listed)}%</b> · {t.aktif}/{t.listed} SKU
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Card>
+  );
 }
 
 export function DashboardMTPage() {
@@ -365,6 +440,8 @@ export function DashboardMTPage() {
         <SummaryCard label="SKU belum transaksi" icon={<AlertOctagon size={12} />} value={tot.warning} accent={tot.warning ? 'red' : undefined} hint={`Listed, belum transaksi di ${formatBulan(mode === 'bulan' ? bulan : bulanDari(D))}`} />
         <SummaryCard label="Nilai PO" icon={<ShoppingCart size={12} />} value={formatRupiah(tot.poNilai)} accent="brand" hint={`${tot.poCount} PO`} />
       </div>
+
+      <AchievementPrincipal rows={sr ? rows.filter((r) => r.kode_sr === sr) : rows} periode={mode === 'bulan' ? formatBulan(bulan) : formatTanggal(D)} />
 
       <div className="mt-5 grid gap-5 2xl:grid-cols-[1fr_380px]">
         <Card className="overflow-hidden">
