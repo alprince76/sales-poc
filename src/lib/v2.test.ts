@@ -170,14 +170,14 @@ describe('PO: histori & suggested order', () => {
 
 describe('PO: limit kredit & blokir', () => {
   it('toko diblokir: PO tetap boleh, dengan peringatan (feedback v4)', () => {
-    expect(cekKredit({ status_blokir: true, limit_kredit: 50_000_000 }, 0, 100)).toMatchObject({ boleh: true, peringatan: expect.stringMatching(/berpotensi tidak release/) });
+    expect(cekKredit({ status_blokir: true, limit_kredit: 50_000_000 }, 0, 100)).toMatchObject({ peringatan: expect.stringMatching(/berpotensi tidak release/) });
   });
-  it('outstanding + total PO > limit → ditolak dengan sisa limit', () => {
+  it('outstanding + total PO > limit → tetap boleh, dengan peringatan sisa limit', () => {
     const r = cekKredit({ status_blokir: false, limit_kredit: 10_000_000 }, 9_000_000, 1_500_000);
-    expect(r.boleh).toBe(false);
-    expect(r.alasan).toBe('Melebihi limit kredit. Sisa limit Rp 1.000.000.');
-    expect(cekKredit({ limit_kredit: 10_000_000 }, 9_000_000, 1_000_000).boleh).toBe(true);
-    expect(cekKredit(undefined, 1e12, 1e12).boleh).toBe(true);
+    expect(r.peringatan).toContain('Melebihi limit kredit. Sisa limit Rp 1.000.000.');
+    expect(cekKredit({ limit_kredit: 10_000_000 }, 9_000_000, 1_000_000).peringatan).toBeNull();
+    expect(cekKredit(undefined, 1e12, 1e12).peringatan).toBeNull();
+    expect(validasiPO({ 'KOE-001': 24 }, produk, { limit_kredit: 10 }, 0).bolehSubmit).toBe(true);
   });
   it('validasiPO: total, error per item, bolehSubmit', () => {
     const v = validasiPO({ 'YUP-001': 3, 'KOE-001': 24 }, produk, { limit_kredit: 50_000_000 }, 0);

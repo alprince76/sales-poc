@@ -8,7 +8,7 @@ import { addDays, bulanDari, formatBulan, geserBulan, todayJakarta, formatTangga
 import { formatDesimal2, formatRupiah } from '../../lib/format';
 import { ringkasPO } from '../../lib/order';
 import { progres } from '../../lib/visit';
-import { compliance, daftarSkuMSL, ringkasPrincipal } from '../../lib/msl';
+import { compliance, daftarSkuMSL, teksTerakhirOrder, type SkuMSL } from '../../lib/msl';
 import { DEFAULT_DATE, useData } from '../../state';
 import { AdminPage, Table } from './AdminLayout';
 
@@ -294,9 +294,7 @@ function useRingkasanMT(D: ISODate, bulan: string | null = null) {
   return useMemo(() => {
     // Harian: tanggal D. Bulanan: seluruh bulan; compliance dihitung per tanggal acuan (hari ini bila bulan berjalan, selain itu akhir bulan; transaksi s.d. tanggal itu ikut dihitung).
     const cocokPeriode = (t: string) => (bulan ? t.startsWith(bulan) : t === D);
-    const akhirBulan = bulan ? addDays(`${geserBulan(bulan, 1)}-01`, -1) : D;
-    const hariIni = todayJakarta();
-    const acuan = bulan ? (akhirBulan < hariIni ? akhirBulan : hariIni) : D;
+    const acuan = tanggalAcuan(D, bulan);
     const skuWarning = new Map<string, { nama: string; principal: string; toko: number }>();
     const rows = salesmen
       .filter((s) => s.channel === 'MT')
@@ -321,7 +319,6 @@ function useRingkasanMT(D: ISODate, bulan: string | null = null) {
             listed: c.listed,
             warning: c.warning,
             persen: c.persen,
-            principal: ringkasPrincipal(list).filter((p) => p.listed > 0),
             poCount: po.length,
             poNilai: po.reduce((a, p) => a + p.total, 0),
           };
@@ -333,34 +330,55 @@ function useRingkasanMT(D: ISODate, bulan: string | null = null) {
   }, [data.pjp, salesmen, aktivitas.po, produkMT, mslIdx, trxIdx, masterIdx, D, bulan]);
 }
 
-type BarisMT = ReturnType<typeof useRingkasanMT>['rows'][number];
+/** Tanggal acuan compliance. Bulanan: hari ini bila bulan berjalan, selain itu akhir bulan. */
+function tanggalAcuan(D: ISODate, bulan: string | null): ISODate {
+  if (!bulan) return D;
+  const akhir = addDays(`${geserBulan(bulan, 1)}-01`, -1);
+  const hariIni = todayJakarta();
+  return akhir < hariIni ? akhir : hariIni;
+}
 
-/** % SKU listed yang sudah transaksi per principal; klik principal → rincian per toko. */
-function AchievementPrincipal({ rows, periode }: { rows: readonly BarisMT[]; periode: string }) {
+type TokoPrincipal = { kode: string; nama: string; listed: number; belum: SkuMSL[] };
+
+/** % SKU listed yang sudah transaksi per principal, semua toko ber-SKU listed (bukan hanya PJP). Principal → toko → SKU. */
+function AchievementPrincipal({ acuan, sr, periode }: { acuan: ISODate; sr: string; periode: string }) {
+  const { data, produkMT, mslIdx, trxIdx, masterIdx } = useData();
   const [pilih, setPilih] = useState('');
+  const [buka, setBuka] = useState('');
   const daftar = useMemo(() => {
-    const m = new Map<string, { listed: number; aktif: number; toko: { kode: string; nama: string; listed: number; aktif: number }[] }>();
-    // Toko yang dipegang beberapa SR dihitung sekali.
-    for (const r of new Map(rows.map((x) => [x.kode_toko, x])).values())
-      for (const p of r.principal) {
-        const e = m.get(p.principal) ?? { listed: 0, aktif: 0, toko: [] };
-        e.listed += p.listed;
-        e.aktif += p.listed - p.warning;
-        e.toko.push({ kode: r.kode_toko, nama: r.nama_toko, listed: p.listed, aktif: p.listed - p.warning });
-        m.set(p.principal, e);
+    const tokoSr = sr ? new Set(data.master.filter((m) => normKode(m.kode_salesman) === sr).map((m) => normKode(m.kode_toko))) : null;
+    const m = new Map<string, TokoPrincipal[]>();
+    for (const kode of mslIdx.keys()) {
+      if (tokoSr && !tokoSr.has(kode)) continue;
+      const perToko = new Map<string, TokoPrincipal>();
+      for (const s of daftarSkuMSL({ produk: produkMT, mslIdx, trxIdx }, kode, acuan)) {
+        if (!s.listed) continue;
+        const t = perToko.get(s.divisi) ?? { kode, nama: masterIdx.get(kode)?.nama_toko ?? kode, listed: 0, belum: [] };
+        t.listed++;
+        if (s.warning) t.belum.push(s);
+        perToko.set(s.divisi, t);
       }
-    return [...m].map(([nama, v]) => ({ nama, ...v })).sort((a, b) => b.aktif / b.listed - a.aktif / a.listed || a.nama.localeCompare(b.nama));
-  }, [rows]);
+      for (const [principal, t] of perToko) m.set(principal, [...(m.get(principal) ?? []), t]);
+    }
+    return [...m]
+      .map(([nama, toko]) => {
+        const listed = toko.reduce((a, t) => a + t.listed, 0);
+        const aktif = listed - toko.reduce((a, t) => a + t.belum.length, 0);
+        return { nama, toko, listed, aktif };
+      })
+      .sort((a, b) => b.aktif / b.listed - a.aktif / a.listed || a.nama.localeCompare(b.nama));
+  }, [data.master, produkMT, mslIdx, trxIdx, masterIdx, acuan, sr]);
   const persen = (aktif: number, listed: number) => Math.round((aktif / listed) * 100);
+  const rasio = (t: TokoPrincipal) => (t.listed - t.belum.length) / t.listed;
   const dipilih = daftar.find((p) => p.nama === pilih);
-  const toko = dipilih ? [...dipilih.toko].sort((a, b) => a.aktif / a.listed - b.aktif / b.listed || a.nama.localeCompare(b.nama)) : [];
+  const toko = dipilih ? [...dipilih.toko].sort((a, b) => rasio(a) - rasio(b) || a.nama.localeCompare(b.nama)) : [];
 
   return (
     <Card className="mt-5 p-4">
       <h2 className="font-semibold text-slate-900">Achievement Principal · {periode}</h2>
-      <p className="text-sm text-slate-500">SKU listed yang sudah transaksi di semua toko PJP. Klik principal untuk melihat per toko.</p>
+      <p className="text-sm text-slate-500">SKU listed yang sudah transaksi di semua toko dengan SKU listed (tidak hanya toko PJP). Klik principal, lalu klik toko untuk melihat SKU yang belum transaksi.</p>
       {daftar.length === 0 ? (
-        <p className="mt-4 text-sm text-slate-500">Tidak ada SKU listed pada periode ini.</p>
+        <p className="mt-4 text-sm text-slate-500">Belum ada SKU listed.</p>
       ) : (
         <ul className="mt-3 max-h-80 overflow-auto">
           {daftar.map((p) => (
@@ -368,7 +386,10 @@ function AchievementPrincipal({ rows, periode }: { rows: readonly BarisMT[]; per
               <button
                 type="button"
                 aria-expanded={p.nama === pilih}
-                onClick={() => setPilih(p.nama === pilih ? '' : p.nama)}
+                onClick={() => {
+                  setPilih(p.nama === pilih ? '' : p.nama);
+                  setBuka('');
+                }}
                 className={`grid w-full grid-cols-[minmax(0,11rem)_1fr_9rem] items-center gap-3 rounded-lg px-2 py-2 text-left text-sm hover:bg-slate-50 ${p.nama === pilih ? 'bg-brand-50' : ''}`}
               >
                 <span className="truncate font-medium text-slate-800">{p.nama}</span>
@@ -385,16 +406,38 @@ function AchievementPrincipal({ rows, periode }: { rows: readonly BarisMT[]; per
         <div className="mt-4 border-t border-slate-100 pt-3">
           <h3 className="text-sm font-semibold text-slate-900">{dipilih.nama} per toko</h3>
           <p className="text-xs text-slate-500">
-            {toko.filter((t) => t.aktif > 0).length} dari {toko.length} toko sudah transaksi · urut dari persentase terendah
+            {toko.filter((t) => t.belum.length < t.listed).length} dari {toko.length} toko sudah transaksi · urut dari persentase terendah
           </p>
           <ul className="mt-2 max-h-96 space-y-1 overflow-auto">
             {toko.map((t) => (
-              <li key={t.kode} className="grid grid-cols-[minmax(0,16rem)_1fr_9rem] items-center gap-3 px-2 py-1 text-sm">
-                <span className="truncate text-slate-800">{t.nama}</span>
-                <ProgressBar value={t.aktif} max={t.listed} tone="green" />
-                <span className="text-right text-xs tabular text-slate-600">
-                  <b className="text-sm text-slate-900">{persen(t.aktif, t.listed)}%</b> · {t.aktif}/{t.listed} SKU
-                </span>
+              <li key={t.kode}>
+                <button
+                  type="button"
+                  aria-expanded={t.kode === buka}
+                  onClick={() => setBuka(t.kode === buka ? '' : t.kode)}
+                  className={`grid w-full grid-cols-[minmax(0,16rem)_1fr_9rem] items-center gap-3 rounded-lg px-2 py-1 text-left text-sm hover:bg-slate-50 ${t.kode === buka ? 'bg-brand-50' : ''}`}
+                >
+                  <span className="truncate text-slate-800">{t.nama}</span>
+                  <ProgressBar value={t.listed - t.belum.length} max={t.listed} tone="green" />
+                  <span className="text-right text-xs tabular text-slate-600">
+                    <b className="text-sm text-slate-900">{persen(t.listed - t.belum.length, t.listed)}%</b> · {t.listed - t.belum.length}/{t.listed} SKU
+                  </span>
+                </button>
+                {t.kode === buka &&
+                  (t.belum.length ? (
+                    <ul className="mb-2 ml-4 mt-1 space-y-1 border-l-2 border-red-200 pl-3">
+                      {t.belum.map((s) => (
+                        <li key={s.kode_sku} className="text-sm">
+                          <span className="text-slate-800">{s.nama_sku}</span>
+                          <span className="ml-2 text-xs text-slate-500">
+                            {s.kode_sku} · {teksTerakhirOrder(s)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mb-2 ml-4 mt-1 text-sm text-slate-500">Semua SKU sudah transaksi.</p>
+                  ))}
               </li>
             ))}
           </ul>
@@ -438,7 +481,7 @@ export function DashboardMTPage() {
         <SummaryCard label="Nilai PO" icon={<ShoppingCart size={12} />} value={formatRupiah(tot.poNilai)} accent="brand" hint={`${tot.poCount} PO`} />
       </div>
 
-      <AchievementPrincipal rows={sr ? rows.filter((r) => r.kode_sr === sr) : rows} periode={mode === 'bulan' ? formatBulan(bulan) : formatTanggal(D)} />
+      <AchievementPrincipal acuan={tanggalAcuan(D, mode === 'bulan' ? bulan : null)} sr={sr} periode={mode === 'bulan' ? formatBulan(bulan) : formatTanggal(D)} />
 
       <div className="mt-5 grid gap-5 2xl:grid-cols-[1fr_380px]">
         <Card className="overflow-hidden">

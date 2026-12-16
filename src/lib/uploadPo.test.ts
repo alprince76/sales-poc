@@ -57,7 +57,7 @@ describe('upload PO GT', () => {
     expect(h.grup.map((g) => g.kode_toko).sort()).toEqual(['A01329', 'P99']);
   });
 
-  it('error per baris dengan bahasa biasa; toko melebihi limit ditolak', () => {
+  it('error per baris dengan bahasa biasa; toko melebihi limit tetap bisa, ditandai', () => {
     const h = bacaFilePo(
       ws([
         ['kode_toko', 'kode_sku', 'qty', 'tanggal'],
@@ -79,7 +79,9 @@ describe('upload PO GT', () => {
     ]);
     const kecil = h.grup.find((g) => g.kode_toko === 'A00001')!;
     expect(kecil.tanggal).toBe('2026-11-18');
-    expect(kecil.ditolak).toMatch(/Melebihi limit kredit/);
+    expect(kecil.ditolak).toBeNull();
+    expect(kecil.tidakRelease).toBe(true);
+    expect(kecil.peringatan.join()).toMatch(/Melebihi limit kredit/);
   });
 
   it('kolom wajib tidak ada → kolomHilang', () => {
@@ -122,7 +124,7 @@ describe('upload PO MT banyak toko', () => {
     const pilih = pilihAwal(h.grup);
     expect(h.grup.find((g) => g.kode_toko === 'A01329')!.sudahPo).toBe(true);
     expect([...pilih]).toEqual(['A00001|2026-11-17']);
-    const gt = bacaFilePo(ws([['kode_toko', 'kode_sku', 'qty'], ['A00001', '122121', 100]]), { ...ctx, sudahPo: () => false });
+    const gt = bacaFilePo(ws([['kode_toko', 'kode_sku', 'qty'], ['A00001', '122121', 100]]), { ...ctx, sudahPo: () => false, tertahan: () => ['F1'] });
     expect(gt.grup[0].ditolak).not.toBeNull();
     expect(pilihAwal(gt.grup).has(kunciGrup(gt.grup[0]))).toBe(false);
   });
@@ -198,5 +200,16 @@ describe('template GT banyak toko: kolom kode_toko + Daftar Toko', () => {
     const wb = templatePo('MT', [{ kode_toko: 'A00001', nama_toko: 'KECIL', kode_sku: '122121', qty: 2 }], '2026-11-17', true, [{ kode_toko: 'A00001', nama_toko: 'KECIL' }]);
     expect(XLSX.utils.sheet_to_json(wb.Sheets.PO, { header: 1 })[0]).toEqual(['tanggal', 'nama_toko', 'kode_sku', 'qty', 'satuan']);
     expect(wb.SheetNames).toEqual(['PO', 'Petunjuk']);
+  });
+});
+
+describe('upload PO GT: faktur overdue tertahan', () => {
+  it('toko dengan faktur tertahan ditolak; MT tidak memeriksa', () => {
+    const rows = [['kode_toko', 'kode_sku', 'qty'], ['A01329', '114608', 3]];
+    const c: KonteksPo = { ...ctx, sudahPo: () => false, tertahan: () => ['F1'] };
+    const h = bacaFilePo(ws(rows), c);
+    expect(h.grup[0].ditolak).toContain('faktur overdue');
+    expect(pilihAwal(h.grup).size).toBe(0);
+    expect(bacaFilePo(ws(rows), { ...c, channel: 'MT' }).grup[0].ditolak).toBeNull();
   });
 });

@@ -42,18 +42,18 @@ describe('Cari SKU (kode SAP / nama)', () => {
 
 describe('Kredit: TUNAI / KREDIT / blokir / MT', () => {
   it('TUNAI: tanpa limit walau outstanding besar', () => {
-    expect(cekKredit({ tipe_bayar: 'TUNAI', limit_kredit: 1_000 }, 1e9, 1e9)).toMatchObject({ boleh: true, sisaLimit: null });
+    expect(cekKredit({ tipe_bayar: 'TUNAI', limit_kredit: 1_000 }, 1e9, 1e9)).toMatchObject({ sisaLimit: null, peringatan: null });
   });
-  it('KREDIT: limit berlaku', () => {
-    expect(cekKredit({ tipe_bayar: 'KREDIT', limit_kredit: 10_000_000 }, 9_500_000, 1_000_000).boleh).toBe(false);
+  it('KREDIT: lewat limit hanya peringatan', () => {
+    expect(cekKredit({ tipe_bayar: 'KREDIT', limit_kredit: 10_000_000 }, 9_500_000, 1_000_000).peringatan).toContain('Melebihi limit kredit');
   });
   it('Toko diblokir: boleh submit + peringatan "PO berpotensi tidak release"', () => {
     const r = cekKredit({ status_blokir: true, tipe_bayar: 'KREDIT', limit_kredit: 50_000_000 }, 0, 100);
-    expect(r).toMatchObject({ boleh: true, peringatan: PERINGATAN_BLOKIR });
+    expect(r).toMatchObject({ peringatan: PERINGATAN_BLOKIR });
     expect(PERINGATAN_BLOKIR).toBe('PO berpotensi tidak release. Selesaikan tagihan atau hubungi admin.');
   });
   it('MT: tanpa limit & tanpa peringatan blokir', () => {
-    expect(cekKredit({ status_blokir: true, limit_kredit: 1 }, 1e9, 1e9, { channel: 'MT' })).toEqual({ boleh: true, alasan: null, sisaLimit: null, peringatan: null });
+    expect(cekKredit({ status_blokir: true, limit_kredit: 1 }, 1e9, 1e9, { channel: 'MT' })).toEqual({ sisaLimit: null, peringatan: null });
     expect(validasiPO({ '10202017': 3 }, produk, { limit_kredit: 1 }, 1e9, { channel: 'MT' }).bolehSubmit).toBe(true);
   });
   it('validasiPO toko blokir: bolehSubmit true, peringatan diteruskan', () => {

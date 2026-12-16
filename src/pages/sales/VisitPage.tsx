@@ -458,7 +458,7 @@ function POStep({ kodeToko, onNext, onGo }: { kodeToko: string; onNext: () => vo
 
   return (
     <>
-      {v.kredit.peringatan && <BlokirBanner />}
+      {v.kredit.peringatan && <BlokirBanner sisaLimit={v.kredit.sisaLimit !== null && v.total > v.kredit.sisaLimit ? v.kredit.sisaLimit : null} />}
       {outlet?.tipe_bayar !== 'TUNAI' && outlet?.limit_kredit !== undefined && <KreditCard limit={outlet.limit_kredit} outstanding={d.totalOutstanding} totalPO={v.total} />}
       {tertahan.length > 0 && (
         <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
@@ -475,11 +475,6 @@ function POStep({ kodeToko, onNext, onGo }: { kodeToko: string; onNext: () => vo
             Ke Collection
           </Button>
         </div>
-      )}
-      {!v.kredit.boleh && v.items.length > 0 && (
-        <p role="alert" className="flex items-start gap-1.5 rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
-          <AlertTriangle size={16} className="mt-0.5 shrink-0" /> {v.kredit.alasan}
-        </p>
       )}
 
       {poHariIni.length > 0 && (
@@ -677,14 +672,16 @@ export function KonfirmasiPO({
   );
 }
 
-/** Toko diblokir: PO tetap bisa disubmit, tapi berpotensi tidak release. */
-export function BlokirBanner() {
+/** Toko diblokir / lewat limit kredit: PO tetap bisa disubmit, tapi berpotensi tidak release. */
+export function BlokirBanner({ sisaLimit = null }: { sisaLimit?: number | null }) {
   return (
     <div role="alert" className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
       <AlertTriangle size={20} className="mt-0.5 shrink-0 text-amber-600" />
       <div>
         <div className="font-semibold">PO berpotensi tidak release</div>
-        <div className="text-sm">Selesaikan tagihan atau hubungi admin.</div>
+        <div className="text-sm">
+          {sisaLimit !== null && `Melebihi limit kredit (sisa ${formatRupiah(Math.max(0, sisaLimit))}). `}Selesaikan tagihan atau hubungi admin.
+        </div>
       </div>
     </div>
   );

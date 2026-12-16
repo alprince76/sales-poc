@@ -12,6 +12,8 @@ import { formatTanggal } from '../lib/dates';
 import { formatRupiah } from '../lib/format';
 import { bacaWorkbook } from '../lib/parse';
 import { cekJenisFile, pesanBacaFile } from '../lib/pesan';
+import { detailToko } from '../lib/billing';
+import { fakturOverdueTertahan } from '../lib/collection';
 import { bacaFilePo, kunciGrup, pilihAwal, templatePo, tokoSalesman, type ChannelPo, type HasilPo } from '../lib/uploadPo';
 import { useSalesSession } from '../pages/sales/session';
 import { newId, useData } from '../state';
@@ -65,6 +67,11 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
         master: data.master,
         tokoBoleh,
         outstanding: (k) => outstanding.get(normKode(k)) ?? 0,
+        tertahan: (k, t) =>
+          fakturOverdueTertahan(
+            detailToko(data, k, t).overdue,
+            aktivitas.penagihan.filter((p) => normKode(p.kode_toko) === k && p.tanggal === t && p.kode_salesman === sales),
+          ),
         sudahPo: (k, t) => aktivitas.po.some((p) => normKode(p.kode_toko) === k && p.tanggal === t),
         tokoTetap: kodeToko,
       });
@@ -127,7 +134,7 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
             items: g.items,
             total: g.total,
             status: 'TERKIRIM',
-            ...(g.peringatan.some((p) => /blokir/i.test(p)) ? { berpotensi_tidak_release: true } : {}),
+            ...(g.tidakRelease ? { berpotensi_tidak_release: true } : {}),
             createdAt: new Date().toISOString(),
           });
           if (channel === 'GT') tandai(sales, g.kode_toko, g.tanggal, 'po', 'SELESAI');

@@ -191,8 +191,6 @@ export function buatItems(keranjang: Record<string, number>, produk: readonly Pr
 export const totalItems = (items: readonly ItemPO[]) => items.reduce((s, i) => s + i.subtotal, 0);
 
 export interface CekKredit {
-  boleh: boolean;
-  alasan: string | null;
   /** null = tanpa limit (TUNAI / MT / limit kosong). */
   sisaLimit: number | null;
   /** Peringatan non-blocking, mis. toko diblokir → PO berpotensi tidak release. */
@@ -207,8 +205,9 @@ export interface OpsiKredit {
 }
 
 /**
- * GT KREDIT: outstanding + total PO > limit → tidak boleh.
- * GT TUNAI / MT: tanpa limit. Toko diblokir (GT) → boleh submit + peringatan.
+ * Tidak pernah memblokir submit (yang memblokir hanya faktur overdue, lihat fakturOverdueTertahan).
+ * GT KREDIT: outstanding + total PO > limit, atau toko diblokir → peringatan "berpotensi tidak release".
+ * GT TUNAI / MT: tanpa limit.
  */
 export function cekKredit(
   outlet: Pick<MasterToko, 'status_blokir' | 'limit_kredit' | 'tipe_bayar'> | undefined,
@@ -216,14 +215,13 @@ export function cekKredit(
   totalPO: number,
   opsi: OpsiKredit = {},
 ): CekKredit {
-  if (opsi.channel === 'MT') return { boleh: true, alasan: null, sisaLimit: null, peringatan: null };
+  if (opsi.channel === 'MT') return { sisaLimit: null, peringatan: null };
   const peringatan = outlet?.status_blokir ? PERINGATAN_BLOKIR : null;
   const limit = outlet?.limit_kredit;
-  if (outlet?.tipe_bayar === 'TUNAI' || limit === undefined || limit === null) return { boleh: true, alasan: null, sisaLimit: null, peringatan };
+  if (outlet?.tipe_bayar === 'TUNAI' || limit === undefined || limit === null) return { sisaLimit: null, peringatan };
   const sisa = limit - outstanding;
-  if (totalPO > sisa)
-    return { boleh: false, alasan: `Melebihi limit kredit. Sisa limit ${formatRupiah(Math.max(0, sisa))}.`, sisaLimit: sisa, peringatan };
-  return { boleh: true, alasan: null, sisaLimit: sisa, peringatan };
+  if (totalPO > sisa) return { sisaLimit: sisa, peringatan: `Melebihi limit kredit. Sisa limit ${formatRupiah(Math.max(0, sisa))}. ${PERINGATAN_BLOKIR}` };
+  return { sisaLimit: sisa, peringatan };
 }
 
 /** "Biasa order ±4 Pcs/bulan" (dibulatkan ke atas, tanpa desimal). */
@@ -263,7 +261,7 @@ export function validasiPO(
   const items = buatItems(keranjang, produk);
   const total = totalItems(items);
   const kredit = cekKredit(outlet, outstanding, total, opsi);
-  return { items, total, errorItem, catatanItem, kredit, bolehSubmit: items.length > 0 && !Object.keys(errorItem).length && kredit.boleh };
+  return { items, total, errorItem, catatanItem, kredit, bolehSubmit: items.length > 0 && !Object.keys(errorItem).length };
 }
 
 /**

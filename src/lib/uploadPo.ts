@@ -32,8 +32,10 @@ export interface GrupPo {
   tanggal: ISODate;
   items: ItemPO[];
   total: number;
-  /** Tidak bisa disubmit (mis. melebihi limit kredit). */
+  /** Tidak bisa disubmit (faktur overdue tertahan). */
   ditolak: string | null;
+  /** GT: lewat limit kredit / toko diblokir → PO ditandai berpotensi tidak release. */
+  tidakRelease: boolean;
   /** Toko ini sudah punya PO di tanggal yang sama (upload ulang file yang sama bisa membuat PO dobel). */
   sudahPo: boolean;
   peringatan: string[];
@@ -63,6 +65,8 @@ export interface KonteksPo {
   master: readonly MasterToko[];
   /** Kode toko yang boleh (coverage salesman: Master + PJP). */
   tokoBoleh: ReadonlySet<string>;
+  /** GT: no faktur overdue berstatus Partially Paid / Tidak Bayar di tanggal itu (menahan PO). */
+  tertahan?: (kodeToko: string, tanggal: ISODate) => readonly string[];
   /** Sisa tagihan per toko (untuk cek limit kredit GT). */
   outstanding?: (kodeToko: string) => number;
   /** Toko yang sudah punya PO di tanggal itu (peringatan saja). */
@@ -189,6 +193,7 @@ export function bacaFilePo(ws: XLSX.WorkSheet, ctx: KonteksPo): HasilPo {
     const keranjang = Object.fromEntries(g.qty);
     const v = validasiPO(keranjang, ctx.produk, outlet, ctx.outstanding?.(g.kode_toko) ?? 0, { channel: ctx.channel });
     const kredit = ctx.channel === 'GT' ? cekKredit(outlet, ctx.outstanding?.(g.kode_toko) ?? 0, v.total) : null;
+    const nTertahan = ctx.channel === 'GT' ? (ctx.tertahan?.(g.kode_toko, g.tanggal).length ?? 0) : 0;
     const peringatan: string[] = [];
     if (kredit?.peringatan) peringatan.push(kredit.peringatan);
     const sudahPo = !!ctx.sudahPo?.(g.kode_toko, g.tanggal);
@@ -201,7 +206,8 @@ export function bacaFilePo(ws: XLSX.WorkSheet, ctx: KonteksPo): HasilPo {
       tanggal: g.tanggal,
       items: v.items,
       total: v.total,
-      ditolak: kredit && !kredit.boleh ? kredit.alasan : null,
+      ditolak: nTertahan ? `${nTertahan} faktur overdue berstatus Partially Paid / Tidak Bayar` : null,
+      tidakRelease: !!kredit?.peringatan,
       sudahPo,
       peringatan,
     };
@@ -259,7 +265,7 @@ export function templatePo(
     [],
     ['Harga mengikuti harga SKU di aplikasi. Baris dengan toko + SKU yang sama dijumlahkan.'],
     channel === 'GT'
-      ? ['Toko di luar coverage Anda dan toko yang melebihi limit kredit tidak ikut dibuat.']
+      ? ['Toko di luar coverage Anda dan toko dengan faktur overdue berstatus Partially Paid / Tidak Bayar tidak ikut dibuat.']
       : banyakToko
         ? ['Toko di luar coverage Anda tidak ikut dibuat. Toko yang sudah punya PO di tanggal yang sama tidak tercentang otomatis.']
         : ['Semua baris masuk ke keranjang PO toko yang sedang dibuka.'],
