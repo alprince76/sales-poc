@@ -339,14 +339,14 @@ type BarisMT = ReturnType<typeof useRingkasanMT>['rows'][number];
 function AchievementPrincipal({ rows, periode }: { rows: readonly BarisMT[]; periode: string }) {
   const [pilih, setPilih] = useState('');
   const daftar = useMemo(() => {
-    const m = new Map<string, { listed: number; aktif: number; toko: { kode: string; nama: string; sr: string; listed: number; aktif: number }[] }>();
+    const m = new Map<string, { listed: number; aktif: number; toko: { kode: string; nama: string; listed: number; aktif: number }[] }>();
     // Toko yang dipegang beberapa SR dihitung sekali.
     for (const r of new Map(rows.map((x) => [x.kode_toko, x])).values())
       for (const p of r.principal) {
         const e = m.get(p.principal) ?? { listed: 0, aktif: 0, toko: [] };
         e.listed += p.listed;
         e.aktif += p.listed - p.warning;
-        e.toko.push({ kode: r.kode_toko, nama: r.nama_toko, sr: r.sr, listed: p.listed, aktif: p.listed - p.warning });
+        e.toko.push({ kode: r.kode_toko, nama: r.nama_toko, listed: p.listed, aktif: p.listed - p.warning });
         m.set(p.principal, e);
       }
     return [...m].map(([nama, v]) => ({ nama, ...v })).sort((a, b) => b.aktif / b.listed - a.aktif / a.listed || a.nama.localeCompare(b.nama));
@@ -390,10 +390,7 @@ function AchievementPrincipal({ rows, periode }: { rows: readonly BarisMT[]; per
           <ul className="mt-2 max-h-96 space-y-1 overflow-auto">
             {toko.map((t) => (
               <li key={t.kode} className="grid grid-cols-[minmax(0,16rem)_1fr_9rem] items-center gap-3 px-2 py-1 text-sm">
-                <span className="min-w-0">
-                  <span className="block truncate text-slate-800">{t.nama}</span>
-                  <span className="text-xs text-slate-500">{t.sr}</span>
-                </span>
+                <span className="truncate text-slate-800">{t.nama}</span>
                 <ProgressBar value={t.aktif} max={t.listed} tone="green" />
                 <span className="text-right text-xs tabular text-slate-600">
                   <b className="text-sm text-slate-900">{persen(t.aktif, t.listed)}%</b> · {t.aktif}/{t.listed} SKU
