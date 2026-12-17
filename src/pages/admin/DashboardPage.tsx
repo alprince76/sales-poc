@@ -1,5 +1,6 @@
 import { AlertOctagon, CheckCircle2, ChevronLeft, ChevronRight, HandCoins, Layers, ListChecks, ShoppingCart, Store, Target, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import * as XLSX from 'xlsx';
 import { Link } from 'react-router-dom';
 import { Badge, Card, DateNav, Input, ProgressBar, Segmented, Select, SummaryCard } from '../../components/ui';
 import { hitungKunjungan, indexFaktur, nilaiFaktur, normKode, type FakturDinilai } from '../../lib/billing';
@@ -345,15 +346,22 @@ function AchievementPrincipal({ acuan, sr, periode }: { acuan: ISODate; sr: stri
   const { data, produkMT, mslIdx, trxIdx, masterIdx } = useData();
   const [pilih, setPilih] = useState('');
   const [buka, setBuka] = useState('');
+  // Toko di SKU Listed yang belum ada di Store MT (tanpa nama & salesman) tidak dihitung.
+  const belumTerdaftar = useMemo(() => [...mslIdx.keys()].filter((k) => !masterIdx.has(k)).sort(), [mslIdx, masterIdx]);
+  const unduhBelumTerdaftar = () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(belumTerdaftar.map((k) => ({ kode_toko: k }))), 'Belum_di_Store_MT');
+    XLSX.writeFile(wb, 'Toko_SKU_Listed_belum_di_Store_MT.xlsx');
+  };
   const daftar = useMemo(() => {
     const tokoSr = sr ? new Set(data.master.filter((m) => normKode(m.kode_salesman) === sr).map((m) => normKode(m.kode_toko))) : null;
     const m = new Map<string, TokoPrincipal[]>();
     for (const kode of mslIdx.keys()) {
-      if (tokoSr && !tokoSr.has(kode)) continue;
+      if (!masterIdx.has(kode) || (tokoSr && !tokoSr.has(kode))) continue;
       const perToko = new Map<string, TokoPrincipal>();
       for (const s of daftarSkuMSL({ produk: produkMT, mslIdx, trxIdx }, kode, acuan)) {
         if (!s.listed) continue;
-        const t = perToko.get(s.divisi) ?? { kode, nama: masterIdx.get(kode)?.nama_toko ?? kode, listed: 0, belum: [] };
+        const t = perToko.get(s.divisi) ?? { kode, nama: masterIdx.get(kode)?.nama_toko || kode, listed: 0, belum: [] };
         t.listed++;
         if (s.warning) t.belum.push(s);
         perToko.set(s.divisi, t);
@@ -377,6 +385,14 @@ function AchievementPrincipal({ acuan, sr, periode }: { acuan: ISODate; sr: stri
     <Card className="mt-5 p-4">
       <h2 className="font-semibold text-slate-900">Achievement Principal · {periode}</h2>
       <p className="text-sm text-slate-500">SKU listed yang sudah transaksi di semua toko dengan SKU listed (tidak hanya toko PJP). Klik principal, lalu klik toko untuk melihat SKU yang belum transaksi.</p>
+      {belumTerdaftar.length > 0 && (
+        <p className="mt-1 text-sm text-amber-700">
+          {belumTerdaftar.length} toko di SKU Listed belum ada di Store MT, tidak dihitung.{' '}
+          <button type="button" onClick={unduhBelumTerdaftar} className="font-semibold underline underline-offset-2">
+            Unduh daftar
+          </button>
+        </p>
+      )}
       {daftar.length === 0 ? (
         <p className="mt-4 text-sm text-slate-500">Belum ada SKU listed.</p>
       ) : (

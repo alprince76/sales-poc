@@ -5,6 +5,7 @@ import { BayarBadge, DetailTokoView } from '../../components/DetailTokoView';
 import { useKunjungan } from '../../components/KunjunganPanel';
 import { DivisiChip, usePenagihanTerakhir } from '../../components/Penagihan';
 import { Badge, Button, Card, cn, DateNav, EmptyState, Input, Segmented, Select, Sheet, StatusBayarBadge, StatusTokoBadge, SummaryCard, ProgressBar, useToast } from '../../components/ui';
+import { klikUrut, urutkan, type Urutan } from '../../lib/urut';
 import { daftarToko } from '../../lib/billing';
 import { getPenagihanTerakhir, LABEL_STATUS_BAYAR, ringkasPenagihan } from '../../lib/collection';
 import { ekspor, type FormatEkspor } from '../../lib/csv';
@@ -598,6 +599,8 @@ export function PenagihanPage() {
 
 // ───────────────────────── Purchase Order ─────────────────────────
 
+type KolomPO = 'no' | 'ch' | 'tanggal' | 'salesman' | 'toko' | 'sku' | 'total' | 'status';
+
 export function POPage() {
   const izinPO = useIzin('ops.po');
   const { sesi } = useAuth();
@@ -610,15 +613,36 @@ export function POPage() {
   const [buka, setBuka] = useState<string | null>(null);
   const [pilih, setPilih] = useState<Set<string>>(new Set());
   const [konfirmasi, setKonfirmasi] = useState(false);
+  const [urut, setUrut] = useState<Urutan<KolomPO>>(null);
   const nama = namaTokoFn(masterIdx);
   const namaSR = (k: string) => salesmen.find((s) => s.kode === k)?.nama ?? k;
   const bolehHapus = izinPO.hapus;
   const dihapus = tab === 'dihapus';
   const sumber = dihapus ? poArsip : aktivitas.po;
-  const rows = sumber
+  const tersaring = sumber
     .filter((p) => (!sales || p.kode_salesman === sales) && (!channel || channelToko(p.kode_toko) === channel) && (!divisi || p.items.some((i) => i.divisi === divisi)))
     .slice()
-    .reverse();
+    .reverse(); // urutan asal: terbaru di atas
+  const rows = urutkan(tersaring, urut, {
+    no: (p) => p.no_po,
+    ch: (p) => channelToko(p.kode_toko),
+    tanggal: (p) => p.tanggal,
+    salesman: (p) => namaSR(p.kode_salesman),
+    toko: (p) => nama(p.kode_toko),
+    sku: (p) => p.items.length,
+    total: (p) => p.total,
+    status: (p) => (p.berpotensi_tidak_release ? 1 : 0),
+  });
+  const judul = (kolom: KolomPO, teks: string, kanan = false) => (
+    <th className={kanan ? 'text-right' : undefined} aria-sort={urut?.kolom === kolom ? (urut.arah === 'naik' ? 'ascending' : 'descending') : undefined}>
+      <button type="button" onClick={() => setUrut((u) => klikUrut(u, kolom))} className="inline-flex items-center gap-1 uppercase tracking-wide hover:text-slate-900">
+        {teks}
+        <span aria-hidden className={urut?.kolom === kolom ? 'text-brand-700' : 'text-slate-300'}>
+          {urut?.kolom !== kolom ? '↕' : urut.arah === 'naik' ? '▲' : '▼'}
+        </span>
+      </button>
+    </th>
+  );
   const semuaDivisi = Array.from(new Set(sumber.flatMap((p) => p.items.map((i) => i.divisi)))).sort();
 
   // Pilihan dibersihkan saat tab atau filter berganti.
@@ -754,14 +778,14 @@ export function POPage() {
                   />
                 </th>
               )}
-              <th>No PO</th>
-              <th>Ch</th>
-              <th>Tanggal</th>
-              <th>Salesman</th>
-              <th>Toko</th>
-              <th className="text-right">SKU</th>
-              <th className="text-right">Total</th>
-              <th>Status</th>
+              {judul('no', 'No PO')}
+              {judul('ch', 'Ch')}
+              {judul('tanggal', 'Tanggal')}
+              {judul('salesman', 'Salesman')}
+              {judul('toko', 'Toko')}
+              {judul('sku', 'SKU', true)}
+              {judul('total', 'Total', true)}
+              {judul('status', 'Status')}
             </tr>
           }
         >
