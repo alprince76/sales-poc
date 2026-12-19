@@ -4,7 +4,7 @@
  * Offline-first: aktivitas tetap tercatat di HP saat tanpa sinyal dan terkirim begitu online.
  */
 import { normKode } from './billing';
-import { laporkan401, RemoteError } from './remote';
+import { laporkan401, RemoteError, TAK_TERJANGKAU, ulangiSementara } from './remote';
 import type { Aktivitas, CekStok, Penagihan, PurchaseOrder, RealisasiRow, ResetProgres, Retur, StatusKunjungan } from './types';
 
 export type JenisAkt = keyof Aktivitas;
@@ -162,39 +162,43 @@ export interface HasilTarik {
   lanjut: boolean;
 }
 
-export async function tarikAkt(sejak: number, fetcher: typeof fetch = fetch): Promise<HasilTarik> {
-  let res: Response;
-  try {
-    res = await fetcher(`${BASE}?sejak=${Math.max(0, Math.floor(sejak))}`, { cache: 'no-store' });
-  } catch {
-    throw new RemoteError('Server data tidak terjangkau', 0);
-  }
-  return baca<HasilTarik>(res);
+export function tarikAkt(sejak: number, fetcher: typeof fetch = fetch): Promise<HasilTarik> {
+  return ulangiSementara(async () => {
+    let res: Response;
+    try {
+      res = await fetcher(`${BASE}?sejak=${Math.max(0, Math.floor(sejak))}`, { cache: 'no-store' });
+    } catch {
+      throw new RemoteError(TAK_TERJANGKAU, 0);
+    }
+    return baca<HasilTarik>(res);
+  });
 }
 
 /** Total nilai PO salesman lain (di luar lingkup akun) untuk Target Sales MT. */
-export async function tarikRealisasi(fetcher: typeof fetch = fetch): Promise<RealisasiRow[]> {
-  let res: Response;
-  try {
-    res = await fetcher(`${BASE}?realisasi=1`, { cache: 'no-store' });
-  } catch {
-    throw new RemoteError('Server data tidak terjangkau', 0);
-  }
-  return baca<RealisasiRow[]>(res);
+export function tarikRealisasi(fetcher: typeof fetch = fetch): Promise<RealisasiRow[]> {
+  return ulangiSementara(async () => {
+    let res: Response;
+    try {
+      res = await fetcher(`${BASE}?realisasi=1`, { cache: 'no-store' });
+    } catch {
+      throw new RemoteError(TAK_TERJANGKAU, 0);
+    }
+    return baca<RealisasiRow[]>(res);
+  });
 }
 
-export async function kirimAkt(items: ItemKirim[], fetcher: typeof fetch = fetch): Promise<{ seq: number }> {
-  let res: Response;
-  try {
-    res = await fetcher(BASE, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ items: items.map(({ jenis, id, data }) => ({ jenis, id, data })) }),
-    });
-  } catch {
-    throw new RemoteError('Server data tidak terjangkau', 0);
-  }
-  return baca<{ seq: number }>(res);
+/** Upsert per id, aman diulang. */
+export function kirimAkt(items: ItemKirim[], fetcher: typeof fetch = fetch): Promise<{ seq: number }> {
+  const body = JSON.stringify({ items: items.map(({ jenis, id, data }) => ({ jenis, id, data })) });
+  return ulangiSementara(async () => {
+    let res: Response;
+    try {
+      res = await fetcher(BASE, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+    } catch {
+      throw new RemoteError(TAK_TERJANGKAU, 0);
+    }
+    return baca<{ seq: number }>(res);
+  });
 }
 
 export async function resetAktServer(fetcher: typeof fetch = fetch): Promise<{ reset: number }> {

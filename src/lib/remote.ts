@@ -43,21 +43,53 @@ async function bacaJson<T>(res: Response): Promise<T> {
   return (body.data ?? body) as T;
 }
 
-export async function ambilMeta(fetcher: typeof fetch = fetch): Promise<MetaServer> {
-  let res: Response;
-  try {
-    res = await fetcher(`${BASE}/meta`, { cache: 'no-store' });
-  } catch {
-    throw new RemoteError('Server data tidak terjangkau', 0);
+export const TAK_TERJANGKAU = 'Server data tidak terjangkau';
+
+/** Jeda sebelum percobaan ulang (ms). */
+export const JEDA_ULANG = [800, 2500];
+/**
+ * Gangguan sementara (jaringan putus sesaat, DB baru bangun, timeout) → layak dicoba lagi.
+ * Status 0 hanya bila jaringan gagal; "server tidak tersedia" (tanpa API, mode dev) tidak diulang.
+ */
+export const sementara = (e: unknown): boolean =>
+  e instanceof RemoteError && ((e.status === 0 && e.message === TAK_TERJANGKAU) || e.status === 500 || e.status === 502 || e.status === 503 || e.status === 504);
+
+/** Jalankan `kerja`; gangguan sementara diulang otomatis (maks. JEDA_ULANG.length kali). Hanya untuk operasi yang aman diulang. */
+export async function ulangiSementara<T>(kerja: (percobaan: number) => Promise<T>): Promise<T> {
+  for (let coba = 0; ; coba++) {
+    try {
+      return await kerja(coba);
+    } catch (e) {
+      if (coba >= JEDA_ULANG.length || !sementara(e)) throw e;
+      await new Promise((r) => setTimeout(r, JEDA_ULANG[coba]));
+    }
   }
-  return bacaJson<MetaServer>(res);
 }
 
-export async function ambilData<T = unknown>(tipe: TipeData, fetcher: typeof fetch = fetch): Promise<T[]> {
-  const res = await fetcher(`${BASE}/${tipe}`, { cache: 'no-store' });
-  const rows = await bacaJson<unknown>(res);
-  if (!Array.isArray(rows)) throw new RemoteError('Format data server tidak valid', res.status);
-  return rows as T[];
+export function ambilMeta(fetcher: typeof fetch = fetch): Promise<MetaServer> {
+  return ulangiSementara(async () => {
+    let res: Response;
+    try {
+      res = await fetcher(`${BASE}/meta`, { cache: 'no-store' });
+    } catch {
+      throw new RemoteError(TAK_TERJANGKAU, 0);
+    }
+    return bacaJson<MetaServer>(res);
+  });
+}
+
+export function ambilData<T = unknown>(tipe: TipeData, fetcher: typeof fetch = fetch): Promise<T[]> {
+  return ulangiSementara(async () => {
+    let res: Response;
+    try {
+      res = await fetcher(`${BASE}/${tipe}`, { cache: 'no-store' });
+    } catch {
+      throw new RemoteError(TAK_TERJANGKAU, 0);
+    }
+    const rows = await bacaJson<unknown>(res);
+    if (!Array.isArray(rows)) throw new RemoteError('Format data server tidak valid', res.status);
+    return rows as T[];
+  });
 }
 
 async function gzip(text: string): Promise<Blob | null> {
@@ -82,7 +114,7 @@ export async function simpanData(tipe: TipeData, rows: unknown[], fetcher: typeo
     try {
       res = await fetcher(`${BASE}/${tipe}`, { method: 'PUT', headers, body: zipped ?? text });
     } catch {
-      throw new RemoteError('Server data tidak terjangkau', 0);
+      throw new RemoteError(TAK_TERJANGKAU, 0);
     }
     return bacaJson<InfoServer>(res);
   };
@@ -97,32 +129,37 @@ export async function simpanData(tipe: TipeData, rows: unknown[], fetcher: typeo
       throw e;
     }
   };
-  // Gangguan sementara (jaringan putus sesaat, DB baru bangun, timeout) → coba lagi otomatis. PUT aman diulang.
-  for (let coba = 0; ; coba++) {
-    try {
-      return await sekali();
-    } catch (e) {
-      if (coba >= JEDA_ULANG.length || !(e instanceof RemoteError && SEMENTARA(e.status))) throw e;
-      await new Promise((r) => setTimeout(r, JEDA_ULANG[coba]));
-    }
-  }
+  // PUT aman diulang.
+  return ulangiSementara(sekali);
 }
-
-/** Jeda sebelum percobaan ulang simpan (ms). */
-export const JEDA_ULANG = [800, 2500];
-const SEMENTARA = (status: number) => status === 0 || status === 500 || status === 502 || status === 504;
 
 /** CRUD satu baris. `lama` = isi baris persis seperti yang dibaca dari server. */
 export type OpBaris = { op: 'tambah'; baru: unknown } | { op: 'ubah'; lama: unknown; baru: unknown } | { op: 'hapus'; lama: unknown };
 
 export async function ubahBaris(tipe: TipeData, op: OpBaris, fetcher: typeof fetch = fetch): Promise<InfoServer> {
-  let res: Response;
-  try {
-    res = await fetcher(`${BASE}/${tipe}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(op) });
-  } catch {
-    throw new RemoteError('Server data tidak terjangkau', 0);
-  }
-  return bacaJson<InfoServer>(res);
+  const sekali = async () => {
+    let res: Response;
+    try {
+      res = await fetcher(`${BASE}/${tipe}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(op) });
+    } catch {
+      throw new RemoteError(TAK_TERJANGKAU, 0);
+    }
+    return bacaJson<InfoServer>(res);
+  };
+  // 'tambah' tidak diulang: bila percobaan pertama sebenarnya sudah masuk, barisnya jadi dobel.
+  if (op.op === 'tambah') return sekali();
+  // 'ubah' / 'hapus' aman diulang: 404 saat diulang = percobaan sebelumnya sudah masuk.
+  return ulangiSementara(async (percobaan) => {
+    try {
+      return await sekali();
+    } catch (e) {
+      if (percobaan > 0 && e instanceof RemoteError && e.status === 404) {
+        const info = (await ambilMeta(fetcher))[tipe];
+        if (info) return info;
+      }
+      throw e;
+    }
+  });
 }
 
 export async function hapusData(tipe: TipeData, fetcher: typeof fetch = fetch): Promise<void> {

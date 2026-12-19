@@ -1,5 +1,5 @@
 import { Cloud, CloudOff, DatabaseZap, Download, FileSpreadsheet, RefreshCw, RotateCcw, Trash2, Upload } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { Badge, Button, Card, Input, Select, useToast } from '../../components/ui';
 import { formatTanggal } from '../../lib/dates';
@@ -82,6 +82,7 @@ export function DataPage() {
           setCek(false);
         }}
       />
+      <KesehatanData />
       {storageWarning && (
         <div role="alert" className="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">
           Sebagian data terlalu besar untuk cache browser. Data tetap dipakai; saat dimuat ulang akan diunduh lagi dari server.
@@ -96,6 +97,75 @@ export function DataPage() {
   );
 }
 
+/** Ukuran penyimpanan browser (localStorage) dan kuota; untuk melacak data yang tidak tersimpan karena penuh. */
+function pakaiLocalStorage(): number {
+  let n = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i) ?? '';
+      n += k.length + (localStorage.getItem(k)?.length ?? 0);
+    }
+  } catch {
+    /* abaikan */
+  }
+  return n * 2; // karakter UTF-16 = 2 byte
+}
+const mb = (b: number) => `${(b / 1024 / 1024).toFixed(1)} MB`;
+
+/** Ringkasan kesehatan sinkron di browser ini + tombol muat ulang dari server. */
+function KesehatanData() {
+  const { koneksi, galatTerakhir, aktTertunda, aktTerakhir, aktivitas, poArsip, storageWarning, segarkanDariServer } = useData();
+  const toast = useToast();
+  const [kuota, setKuota] = useState<number | null>(null);
+  const [jalan, setJalan] = useState(false);
+  useEffect(() => {
+    void navigator.storage?.estimate?.().then((e) => setKuota(e.quota ?? null), () => undefined);
+  }, []);
+  const lokal = pakaiLocalStorage();
+  const baris: [string, string, boolean][] = [
+    ['Koneksi database', koneksi === 'server' ? 'Tersambung' : koneksi === 'cek' ? 'Memeriksa…' : 'Terputus', koneksi === 'lokal'],
+    ['Error terakhir', galatTerakhir ?? 'Tidak ada', !!galatTerakhir],
+    ['Antrian belum terkirim', `${aktTertunda} data`, aktTertunda > 0],
+    ['Sinkron PO terakhir', aktTerakhir ? formatTimestamp(aktTerakhir) : 'Belum pernah', false],
+    ['PO di browser ini', `${aktivitas.po.length.toLocaleString('id-ID')} aktif · ${poArsip.length.toLocaleString('id-ID')} dihapus`, false],
+    ['Penyimpanan browser', `${mb(lokal)}${kuota ? ` dari kuota ${mb(kuota)}` : ''}${storageWarning ? ' · penuh' : ''}`, storageWarning],
+  ];
+  return (
+    <details className="mb-4 rounded-xl border border-slate-200 bg-white">
+      <summary className="cursor-pointer select-none px-4 py-3 text-sm font-semibold text-slate-800">Kesehatan data (browser ini)</summary>
+      <div className="space-y-3 border-t border-slate-100 px-4 py-3">
+        <dl className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
+          {baris.map(([k, v, buruk]) => (
+            <div key={k} className="flex justify-between gap-3">
+              <dt className="text-slate-500">{k}</dt>
+              <dd className={buruk ? 'text-right font-semibold text-red-700' : 'text-right text-slate-900'}>{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={jalan}
+            onClick={async () => {
+              setJalan(true);
+              try {
+                await segarkanDariServer();
+                toast('Data dimuat ulang dari server');
+              } finally {
+                setJalan(false);
+              }
+            }}
+          >
+            <RefreshCw size={14} className={jalan ? 'animate-spin' : ''} /> Muat ulang dari server
+          </Button>
+          <p className="text-xs text-slate-500">Membuang salinan data di browser ini lalu mengunduh ulang. Data di server dan antrian belum terkirim tidak terhapus.</p>
+        </div>
+      </div>
+    </details>
+  );
+}
+
 function StatusServer({ cek, onCek }: { cek: boolean; onCek: () => void }) {
   const izinTambah = useIzin('data.upload').tambah;
   const { koneksi, infoKoneksi } = useData();
@@ -107,7 +177,7 @@ function StatusServer({ cek, onCek }: { cek: boolean; onCek: () => void }) {
         <div className="min-w-0">
           <p className="font-semibold">Belum tersambung ke database</p>
           <p className="mt-0.5 text-amber-800">
-            Upload dan edit saat ini hanya tersimpan di browser ini dan belum sampai ke HP sales. Cek koneksi internet lalu klik <b>Cek pembaruan</b>. Bila tetap begini, hubungi tim teknis.
+            Upload dan edit ditolak sampai tersambung lagi, supaya tidak ada perubahan yang hilang saat halaman dimuat ulang. Cek koneksi internet lalu klik <b>Cek pembaruan</b> atau <b>Muat ulang dari server</b> di kartu Kesehatan data. Bila tetap begini, hubungi tim teknis.
           </p>
           <details className="mt-1 text-xs text-amber-700/80">
             <summary className="cursor-pointer select-none">Detail untuk tim teknis</summary>

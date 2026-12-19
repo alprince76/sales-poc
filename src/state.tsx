@@ -7,6 +7,7 @@ import { bentangPjp } from './lib/pjp';
 import { awalBulan } from './lib/progres';
 import { arsipkanPO as arsipkanDaftar, poAktif, poArsip as saringArsip, pulihkanPO as pulihkanDaftar } from './lib/arsip';
 import { cacheCocok } from './lib/cache';
+import { bolehSimpanLokal, PESAN_PUTUS, PUTUS_SETELAH, tulisAman } from './lib/simpan';
 import { daftarSalesman } from './lib/salesman';
 import { addDays, todayJakarta } from './lib/dates';
 import { gabungProduk, indexAvgOrder, type ProdukLengkap } from './lib/order';
@@ -133,6 +134,12 @@ function lsSet(key: string, v: unknown): boolean {
     return false;
   }
 }
+/** Produksi (build Vite) vs dev: di produksi tidak ada mode simpan-hanya-lokal. */
+const PRODUKSI = import.meta.env.PROD;
+/** Cache dataset di browser bisa diunduh ulang dari server: korbankan lebih dulu saat penyimpanan penuh. */
+function bersihkanCacheData() {
+  for (const t of SEMUA_TIPE) lsDel(KEY_DATA(t));
+}
 function lsDel(key: string) {
   try {
     localStorage.removeItem(key);
@@ -170,6 +177,10 @@ interface Ctx {
   koneksi: Koneksi;
   /** Alasan mode lokal (server tidak terjangkau / DB belum diset). */
   infoKoneksi: string | null;
+  /** Pesan error pengecekan server terakhir (null = terakhir berhasil). */
+  galatTerakhir: string | null;
+  /** Buang cache lokal lalu muat ulang semua data dan aktivitas dari server (antrian kirim tetap aman). */
+  segarkanDariServer: () => Promise<void>;
   /** Diisi saat data berubah karena upload admin di perangkat lain (dipakai untuk toast). */
   pembaruan: { id: number; tipe: TipeData[] } | null;
   /** Cek pembaruan dari server sekarang. */
@@ -265,6 +276,8 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
   const [srvJumlah, setSrvJumlah] = useState<Partial<Record<TipeData, number>>>({});
   const [koneksi, setKoneksi] = useState<Koneksi>('cek');
   const [infoKoneksi, setInfoKoneksi] = useState<string | null>(null);
+  const [galatTerakhir, setGalatTerakhir] = useState<string | null>(null);
+  const gagalBeruntun = useRef(0);
   const [pembaruan, setPembaruan] = useState<Ctx['pembaruan']>(null);
   const loaded = useRef(false);
   const metaRef = useRef(meta);
@@ -291,13 +304,20 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
   const cekServer = useCallback(async (): Promise<MetaServer | null> => {
     try {
       const srv = await ambilMeta();
+      gagalBeruntun.current = 0;
       setSrvJumlah(Object.fromEntries(Object.entries(srv).map(([k, v]) => [k, v?.jumlah])) as Partial<Record<TipeData, number>>);
       setKoneksi('server');
       setInfoKoneksi(null);
+      setGalatTerakhir(null);
       return srv;
     } catch (e) {
-      setKoneksi('lokal');
-      setInfoKoneksi(pesan(e));
+      gagalBeruntun.current++;
+      setGalatTerakhir(pesan(e));
+      // Sudah tersambung sebelumnya: satu pengecekan gagal belum berarti putus (jangan pindah ke mode lokal).
+      if (koneksiRef.current !== 'server' || gagalBeruntun.current >= PUTUS_SETELAH) {
+        setKoneksi('lokal');
+        setInfoKoneksi(pesan(e));
+      }
       return null;
     }
   }, []);
@@ -312,6 +332,7 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
         const next: DataSet = { ...EMPTY_DATA };
         const nm = salinMeta(m);
         const butuhDummy: TipeData[] = [];
+        const gagalUnduh: TipeData[] = [];
         await Promise.all(
           SEMUA_TIPE.map(async (t) => {
             const s = srv?.[t];
@@ -324,6 +345,7 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
                   cache(t, rows);
                 } catch {
                   rows = null;
+                  gagalUnduh.push(t);
                 }
               }
               if (rows) {
@@ -341,6 +363,11 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
             else butuhDummy.push(t);
           }),
         );
+        if (!bolehSimpanLokal(PRODUKSI)) {
+          // Produksi: jangan menggantikan data asli dengan data contoh hanya karena server sesaat tidak terjangkau.
+          if (!srv && butuhDummy.length) throw new Error(`Server data tidak terjangkau. Data belum bisa dimuat (${butuhDummy.join(', ')}).`);
+          if (gagalUnduh.length) throw new Error(`Gagal mengunduh data dari server: ${gagalUnduh.join(', ')}.`);
+        }
         if (butuhDummy.length) {
           const now = new Date().toISOString();
           const d = await fetchDummy();
@@ -449,6 +476,7 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
 
   const replace = useCallback<Ctx['replace']>(
     async (tipe, rows, opsi) => {
+      if (koneksiRef.current !== 'server' && !bolehSimpanLokal(PRODUKSI)) throw new RemoteError(PESAN_PUTUS, 0);
       const nm = salinMeta(metaRef.current);
       let mode: 'server' | 'lokal' = 'lokal';
       if (koneksiRef.current === 'server') {
@@ -520,6 +548,7 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
   const pendingRef = useRef(0);
   const ubahBaris = useCallback<Ctx['ubahBaris']>(
     (tipe, indeks, baru) => {
+      if (koneksiRef.current !== 'server' && !bolehSimpanLokal(PRODUKSI)) return Promise.reject(new RemoteError(PESAN_PUTUS, 0));
       const sebelum = rawRef.current[tipe] as unknown[];
       const lama = indeks === null ? null : sebelum[indeks];
       const sesudah = terapkan(sebelum, indeks, baru);
@@ -587,22 +616,34 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
   const sinkAktRef = useRef<SinkAkt>({ seq: 0, reset: 0, migrasi: false, terakhir: null, ...(lsGet<Partial<SinkAkt>>(K.SINK) ?? {}) });
   const [aktTerakhir, setAktTerakhir] = useState<string | null>(sinkAktRef.current.terakhir);
 
+  /** Salinan aktivitas di browser tersimpan utuh? Bila tidak, nomor sinkron yang disimpan dinolkan supaya reload menarik ulang dari server. */
+  const aktTersimpan = useRef(true);
   const setAktLokal = useCallback((next: Aktivitas) => {
     if (next === aktRef.current) return;
     aktRef.current = next;
-    lsSet(K.AKT, next);
+    aktTersimpan.current = tulisAman(() => lsSet(K.AKT, next), bersihkanCacheData);
+    if (!aktTersimpan.current) setStorageWarning(true);
     setAktivitas(next);
-  }, []);
+  }, [K]);
   const setOutbox = useCallback((o: ItemKirim[]) => {
     outboxRef.current = o;
-    lsSet(K.OUTBOX, o);
+    // Antrian kirim paling penting: korbankan cache dataset, lalu salinan aktivitas (keduanya bisa ditarik ulang dari server).
+    const ok = tulisAman(
+      () => lsSet(K.OUTBOX, o),
+      bersihkanCacheData,
+      () => {
+        lsDel(K.AKT);
+        aktTersimpan.current = false;
+      },
+    );
+    if (!ok) setStorageWarning(true);
     setAktTertunda(o.length);
-  }, []);
+  }, [K]);
   const simpanSinkAkt = useCallback((s: SinkAkt) => {
     sinkAktRef.current = s;
-    lsSet(K.SINK, s);
+    lsSet(K.SINK, aktTersimpan.current ? s : { ...s, seq: 0 });
     setAktTerakhir(s.terakhir);
-  }, []);
+  }, [K]);
 
   // Total PO salesman di luar lingkup (Target Sales MT); disimpan supaya tetap tampil saat offline.
   const [realisasiLain, setRealisasiLain] = useState<RealisasiRow[]>(() => lsGet<RealisasiRow[]>(K.REALISASI) ?? []);
@@ -708,6 +749,15 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
       }),
     [updateKeranjang],
   );
+
+  const segarkanDariServer = useCallback<Ctx['segarkanDariServer']>(async () => {
+    bersihkanCacheData();
+    setStorageWarning(false);
+    aktTersimpan.current = true;
+    simpanSinkAkt({ ...sinkAktRef.current, seq: 0 });
+    await load({ ...metaRef.current, version: semua<number | null>(null) });
+    void sinkronAktRef.current();
+  }, [load, simpanSinkAkt]);
 
   const resetAktivitas = useCallback<Ctx['resetAktivitas']>(async () => {
     let mode: 'server' | 'lokal' = 'lokal';
@@ -834,6 +884,8 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     menyimpan,
     koneksi,
     infoKoneksi,
+    galatTerakhir,
+    segarkanDariServer,
     pembaruan,
     sinkron,
     storageWarning,

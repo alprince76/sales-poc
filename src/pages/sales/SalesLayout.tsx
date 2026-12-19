@@ -1,5 +1,5 @@
-import { Activity, CloudUpload, KeyRound, LogOut, ReceiptText, Route as RouteIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Activity, CloudOff, CloudUpload, KeyRound, LogOut, ReceiptText, Route as RouteIcon } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../../auth';
 import { cn, DateNav } from '../../components/ui';
@@ -80,9 +80,38 @@ export function BelumTerkirim({ inline = false }: { inline?: boolean }) {
   );
 }
 
+/** Server tidak terjangkau: data di HP bisa belum terbaru. Tombol memuat ulang semuanya dari server. */
+function BannerPutus() {
+  const { koneksi, segarkanDariServer } = useData();
+  const [jalan, setJalan] = useState(false);
+  if (koneksi !== 'lokal') return null;
+  return (
+    <div role="status" className="mx-auto flex max-w-md items-center gap-2 bg-amber-50 px-4 py-2 text-xs text-amber-900">
+      <CloudOff size={14} className="shrink-0" />
+      <span className="flex-1">Tidak tersambung ke server. Data bisa belum terbaru. Aktivitas Anda tetap tersimpan dan terkirim otomatis.</span>
+      <button
+        type="button"
+        disabled={jalan}
+        onClick={async () => {
+          setJalan(true);
+          try {
+            await segarkanDariServer();
+          } finally {
+            setJalan(false);
+          }
+        }}
+        className="shrink-0 font-semibold text-amber-800 underline underline-offset-2"
+      >
+        {jalan ? 'Memuat…' : 'Muat ulang'}
+      </button>
+    </div>
+  );
+}
+
 export function SalesLayout({ nav = NAV }: { nav?: NavItem[] }) {
   return (
     <div className="min-h-dvh bg-slate-50 pb-[calc(8rem+env(safe-area-inset-bottom))]">
+      <BannerPutus />
       <Outlet />
       <BelumTerkirim />
       <nav aria-label="Menu utama" className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 shadow-bar backdrop-blur pb-netlify">
