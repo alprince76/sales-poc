@@ -31,7 +31,7 @@ Buka URL yang muncul (biasanya http://localhost:5173):
 | `/sales/kunjungan/:kode_toko` | SR | Stepper kunjungan Collection → Stok → PO → Selesai |
 | `/mt` | SR MT (mobile) | Bottom nav: **Rute** · **Toko** · **Order** · **Aktivitas** |
 | `/mt/toko/:kode?step=po\|msl\|summary` | SR MT | Stepper: Input PO (cari SKU) → Cek MSL (grid principal + SKU warning) → Summary (MSL sebelum→sesudah) & Submit PO |
-| `/admin` | Admin / supervisor (responsive) | Dashboard · Rute Salesman · Toko & Faktur · Penagihan · Purchase Order · Cek Stok · **MSL Compliance (MT)** · Data & Upload |
+| `/admin` | Admin / supervisor (responsive) | Dashboard · Rute Salesman · Toko & Faktur · Penagihan · Purchase Order GT (`/admin/po/gt`) & MT (`/admin/po/mt`) · Cek Stok · **MSL Compliance (MT)** · Data & Upload |
 
 Saat pertama dibuka, data dimuat dari `public/Dummy_ROVI_PJP.xlsx`. Tanggal default **9 Nov 2026** (Senin, PJP Minggu 2). PJP GT berisi siklus 4 minggu, 2–29 Nov 2026. Contoh rute paling lengkap: **Yudha (000033)** pada 9 Nov, dengan 10 toko perlu ditagih dari DI AWAL asli.
 
@@ -105,6 +105,9 @@ Sheet dipilih berdasarkan nama (lihat kolom Sheet) atau sheet pertama, jadi `Dum
 Upload admin di **Data & Upload** disimpan ke server dan otomatis dipakai aplikasi sales di semua HP. Aplikasi sales mengecek pembaruan **tiap 60 detik** dan setiap kali aplikasi dibuka atau kembali aktif, lalu menampilkan toast "Data diperbarui admin".
 
 - **Backend:** Netlify Function [netlify/functions/data.mts](netlify/functions/data.mts) dengan path `/api/data/*`, ditambah **Neon Postgres** (free tier). Satu baris tabel `dataset` menyimpan satu jenis data beserta versinya.
+- **Secondary Sales (SDR37):** `/api/ss` dan tabel `secondary_sales` (dibuat otomatis), terpisah dari `dataset` supaya tidak ikut terunduh ke HP sales. Upload lewat Dashboard GT/MT → **SS** → **Upload SS**; tanggal + toko + SKU yang sama ditimpa.
+- **Target:** jenis data `targetgt` (salesman + principal + bulan) dan `targettoko` (toko MT + SKU + bulan), selain `target` (customer group MT). Diisi lewat Master Data atau Data & Upload.
+- **EC:** 1 per toko per tanggal bila ada PO. **Call:** kunjungan yang diklik Selesai Kunjungan; Non Route tampil di kartu terpisah (harian) dan menambah call serta plan (bulanan).
 - **Kartu upload:**
   - Data Store GT
   - Data Store MT

@@ -124,6 +124,36 @@ export interface TargetSales {
   target_sales: number;
 }
 
+/** Target Sales GT per salesman per principal per bulan (rupiah). */
+export interface TargetGT {
+  kode_salesman: string;
+  /** Principal (field `divisi` di Master SKU). */
+  divisi: string;
+  /** "YYYY-MM". */
+  periode: string;
+  target_sales: number;
+}
+
+/** Target Sales MT per toko per SKU per bulan (rupiah, angka jadi dari admin). */
+export interface TargetToko {
+  kode_toko: string;
+  nama_toko?: string;
+  kode_sku: string;
+  /** "YYYY-MM". */
+  periode: string;
+  target_sales: number;
+}
+
+/** Satu baris Secondary Sales (SDR37): total per toko + SKU + tanggal. Qty/nilai boleh negatif (retur). */
+export interface SsRow {
+  tanggal: ISODate;
+  kode_toko: string;
+  kode_sku: string;
+  /** Satuan dasar (Pcs). */
+  qty: number;
+  nilai: number;
+}
+
 /** Total nilai PO per toko + bulan + SKU (untuk realisasi target dari salesman lain). */
 export interface RealisasiRow {
   kode_toko: string;
@@ -144,6 +174,8 @@ export interface DataSet {
   price: PriceList[];
   avgorder: AvgOrder[];
   target: TargetSales[];
+  targetgt: TargetGT[];
+  targettoko: TargetToko[];
 }
 
 export type StatusFaktur = 'OVERDUE' | 'JATUH_TEMPO_HARI_INI' | 'BELUM_JATUH_TEMPO';

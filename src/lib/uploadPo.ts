@@ -13,7 +13,7 @@ import type { ItemPO, MasterToko } from './types';
 
 export type ChannelPo = 'GT' | 'MT';
 
-const ALIAS: Record<'kode_toko' | 'nama_toko' | 'kode_sku' | 'qty' | 'satuan' | 'tanggal', string[]> = {
+export const ALIAS_PO: Record<'kode_toko' | 'nama_toko' | 'kode_sku' | 'qty' | 'satuan' | 'tanggal', string[]> = {
   kode_toko: ['kode_toko', 'kode_outlet', 'no_outlet', 'kd_outlet', 'cust_code', 'cust_code1', 'kode_customer'],
   nama_toko: ['nama_toko', 'nama_outlet', 'nama_customer', 'nama', 'toko', 'outlet', 'customer', 'outlet_name', 'customer_name'],
   kode_sku: ['kode_sku', 'sku', 'kode_material', 'material', 'kode_barang', 'item_code', 'kode_produk', 'kode_item'],
@@ -76,13 +76,13 @@ export interface KonteksPo {
 }
 
 /** Cari baris header (30 baris pertama) yang paling banyak cocok dengan alias. */
-function petaHeader(aoa: unknown[][]): { i: number; pos: Partial<Record<keyof typeof ALIAS, number>> } {
-  let terbaik = { i: 0, pos: {} as Partial<Record<keyof typeof ALIAS, number>>, skor: -1 };
+export function petaHeader<K extends string>(aoa: unknown[][], alias: Record<K, string[]>): { i: number; pos: Partial<Record<K, number>> } {
+  let terbaik = { i: 0, pos: {} as Partial<Record<K, number>>, skor: -1 };
   for (let i = 0; i < Math.min(aoa.length, 30); i++) {
-    const pos: Partial<Record<keyof typeof ALIAS, number>> = {};
+    const pos: Partial<Record<K, number>> = {};
     (aoa[i] ?? []).forEach((h, j) => {
       const n = normHeader(h);
-      for (const [k, al] of Object.entries(ALIAS) as [keyof typeof ALIAS, string[]][]) if (pos[k] === undefined && al.includes(n)) pos[k] = j;
+      for (const [k, al] of Object.entries(alias) as [K, string[]][]) if (pos[k] === undefined && al.includes(n)) pos[k] = j;
     });
     const skor = Object.keys(pos).length;
     if (skor > terbaik.skor) terbaik = { i, pos, skor };
@@ -94,7 +94,7 @@ function petaHeader(aoa: unknown[][]): { i: number; pos: Partial<Record<keyof ty
 export const normNama = (s: unknown) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
 
 /** Peta nama toko ternormalisasi → kode toko (hanya toko dalam coverage salesman). */
-function petaNamaToko(master: readonly MasterToko[], boleh: ReadonlySet<string>): Map<string, Set<string>> {
+export function petaNamaToko(master: readonly MasterToko[], boleh: ReadonlySet<string>): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   for (const m of master) {
     const kode = normKode(m.kode_toko);
@@ -106,13 +106,38 @@ function petaNamaToko(master: readonly MasterToko[], boleh: ReadonlySet<string>)
   return out;
 }
 
-const kosong = (v: unknown) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
+export const isKosong = (v: unknown) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
+
+/** Kenali toko dari kode, lalu nama (isi kolom nama kadang berupa kode). `sumber` = tempat toko seharusnya terdaftar. */
+export function cariToko(kodeIsi: unknown, namaIsi0: unknown, boleh: ReadonlySet<string>, namaKeKode: Map<string, Set<string>>, sumber = 'toko Anda'): { kode: string; alasan: string | null } {
+  const namaIsi = String(namaIsi0 ?? '').trim();
+  const kode = normKode(String(kodeIsi ?? '')) || (boleh.has(normKode(namaIsi)) ? normKode(namaIsi) : '');
+  if (kode && boleh.has(kode)) return { kode, alasan: null };
+  if (namaIsi) {
+    // Acuan nama toko (kode tiap akun bisa beda): cocokkan ke toko yang boleh.
+    const kandidat = [...(namaKeKode.get(normNama(namaIsi)) ?? [])];
+    if (kandidat.length === 1) return { kode: kandidat[0], alasan: null };
+    if (kandidat.length > 1) return { kode, alasan: `Nama toko "${namaIsi}" ada lebih dari satu; tambahkan kolom kode_toko` };
+    const kata = normNama(namaIsi).split(' ').filter((w) => w.length > 2);
+    const mirip = [...namaKeKode.keys()].filter((n) => kata.length && kata.every((w) => n.includes(w))).slice(0, 3);
+    return { kode, alasan: `Toko "${namaIsi}" tidak ditemukan di ${sumber}${mirip.length ? `. Mungkin: ${mirip.join(', ')}` : ''}` };
+  }
+  if (!kode) return { kode, alasan: 'Nama toko kosong' };
+  return { kode, alasan: sumber === 'toko Anda' ? `Toko ${kode} bukan toko Anda (tidak ada di coverage salesman)` : `Toko ${kode} tidak ada di ${sumber}` };
+}
+
+/** Qty karton (CAR/CTN/…) → satuan dasar. */
+export function keSatuanDasar(qty: number, satuan: unknown, p: Pick<ProdukLengkap, 'kode_sku' | 'satuan' | 'isi_karton'>): { qty: number; alasan: string | null } {
+  if (!['CAR', 'CTN', 'KARTON', 'DUS', 'BOX'].includes(String(satuan ?? '').trim().toUpperCase())) return { qty, alasan: null };
+  if (p.isi_karton > 1) return { qty: qty * p.isi_karton, alasan: null };
+  return { qty, alasan: `Isi per karton SKU ${normKode(p.kode_sku)} belum diketahui; tulis qty dalam ${p.satuan}` };
+}
 
 export function bacaFilePo(ws: XLSX.WorkSheet, ctx: KonteksPo): HasilPo {
   const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true, defval: null, blankrows: true });
   const awal = XLSX.utils.decode_range(ws['!ref'] ?? 'A1').s.r + 1;
-  const { i: iHeader, pos } = petaHeader(aoa);
-  const wajib: (keyof typeof ALIAS)[] = ctx.tokoTetap ? ['kode_sku', 'qty'] : ['kode_sku', 'qty'];
+  const { i: iHeader, pos } = petaHeader(aoa, ALIAS_PO);
+  const wajib: (keyof typeof ALIAS_PO)[] = ctx.tokoTetap ? ['kode_sku', 'qty'] : ['kode_sku', 'qty'];
   const kolomHilang: string[] = wajib.filter((k) => pos[k] === undefined);
   // Toko dikenali dari nama_toko atau kode_toko (salah satu cukup).
   if (!ctx.tokoTetap && pos.nama_toko === undefined && pos.kode_toko === undefined) kolomHilang.unshift('nama_toko');
@@ -130,50 +155,33 @@ export function bacaFilePo(ws: XLSX.WorkSheet, ctx: KonteksPo): HasilPo {
   for (let r = iHeader + 1; r < aoa.length; r++) {
     const v = aoa[r] ?? [];
     const baris = awal + r;
-    const sel = (k: keyof typeof ALIAS) => (pos[k] === undefined ? null : v[pos[k]!]);
-    if (v.every(kosong)) continue;
+    const sel = (k: keyof typeof ALIAS_PO) => (pos[k] === undefined ? null : v[pos[k]!]);
+    if (v.every(isKosong)) continue;
     // Baris TOTAL / subtotal: tanpa SKU (dan tanpa toko untuk banyak toko) → dilewati.
-    if (kosong(sel('kode_sku')) && (ctx.tokoTetap || (kosong(sel('kode_toko')) && kosong(sel('nama_toko'))))) {
+    if (isKosong(sel('kode_sku')) && (ctx.tokoTetap || (isKosong(sel('kode_toko')) && isKosong(sel('nama_toko'))))) {
       dilewati++;
       continue;
     }
     totalBaris++;
     const alasan: string[] = [];
-    // Kolom bernama "outlet"/"toko" kadang berisi kode, jadi isi kolom nama juga dicoba sebagai kode.
-    let kodeToko = normKode(ctx.tokoTetap ?? String(sel('kode_toko') ?? ''));
-    if (!ctx.tokoTetap && !kodeToko && ctx.tokoBoleh.has(normKode(String(sel('nama_toko') ?? '')))) kodeToko = normKode(String(sel('nama_toko')));
+    const toko = ctx.tokoTetap ? { kode: normKode(ctx.tokoTetap), alasan: null } : cariToko(sel('kode_toko'), sel('nama_toko'), ctx.tokoBoleh, namaKeKode);
+    const kodeToko = toko.kode;
+    if (toko.alasan) alasan.push(toko.alasan);
     const kodeSku = normKode(String(sel('kode_sku') ?? ''));
     const p = byKode.get(kodeSku);
-    if (!ctx.tokoTetap) {
-      const namaIsi = String(sel('nama_toko') ?? '').trim();
-      if (kodeToko && ctx.tokoBoleh.has(kodeToko)) {
-        // Kode dikenal → dipakai langsung.
-      } else if (namaIsi) {
-        // Acuan nama toko (kode tiap akun bisa beda): cocokkan ke toko dalam coverage salesman.
-        const kandidat = [...(namaKeKode.get(normNama(namaIsi)) ?? [])];
-        if (kandidat.length === 1) kodeToko = kandidat[0];
-        else if (kandidat.length > 1) alasan.push(`Nama toko "${namaIsi}" ada lebih dari satu; tambahkan kolom kode_toko`);
-        else {
-          const kata = normNama(namaIsi).split(' ').filter((w) => w.length > 2);
-          const mirip = [...namaKeKode.keys()].filter((n) => kata.length && kata.every((w) => n.includes(w))).slice(0, 3);
-          alasan.push(`Toko "${namaIsi}" tidak ditemukan di toko Anda${mirip.length ? `. Mungkin: ${mirip.join(', ')}` : ''}`);
-        }
-      } else if (!kodeToko) alasan.push('Nama toko kosong');
-      else alasan.push(`Toko ${kodeToko} bukan toko Anda (tidak ada di coverage salesman)`);
-    }
     if (!kodeSku) alasan.push('Kode SKU kosong');
     else if (!p) alasan.push(`SKU ${kodeSku} tidak ada di Master SKU`);
     else if (p.status_aktif === false) alasan.push(`SKU ${kodeSku} tidak aktif`);
     let qty = parseInt0(sel('qty'));
     if (qty === null) alasan.push(`Qty harus angka, bukan "${String(sel('qty') ?? '')}"`);
     else if (qty <= 0) alasan.push('Qty harus lebih dari 0');
-    const satuan = String(sel('satuan') ?? '').trim().toUpperCase();
-    if (qty !== null && p && ['CAR', 'CTN', 'KARTON', 'DUS', 'BOX'].includes(satuan)) {
-      if (p.isi_karton > 1) qty *= p.isi_karton;
-      else alasan.push(`Isi per karton SKU ${kodeSku} belum diketahui; tulis qty dalam ${p.satuan}`);
+    if (qty !== null && p) {
+      const q = keSatuanDasar(qty, sel('satuan'), p);
+      if (q.alasan) alasan.push(q.alasan);
+      else qty = q.qty;
     }
     let tanggal = ctx.D;
-    if (!kosong(sel('tanggal'))) {
+    if (!isKosong(sel('tanggal'))) {
       const t = normalizeDate(sel('tanggal'));
       if (t) tanggal = t;
       else alasan.push(`Tanggal tidak terbaca ("${String(sel('tanggal'))}")`);

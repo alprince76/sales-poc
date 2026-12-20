@@ -10,3 +10,15 @@ CREATE TABLE IF NOT EXISTS dataset (
 
 -- Cek isi:
 -- SELECT tipe, jumlah, version, updated_at FROM dataset ORDER BY tipe;
+
+-- Secondary Sales (SDR37) untuk dashboard SS. Dibuat otomatis oleh netlify/lib/ss.ts.
+CREATE TABLE IF NOT EXISTS secondary_sales (
+  channel    text NOT NULL,
+  tanggal    date NOT NULL,
+  kode_toko  text NOT NULL,
+  kode_sku   text NOT NULL,
+  qty        bigint NOT NULL,
+  nilai      bigint NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (channel, tanggal, kode_toko, kode_sku)
+);

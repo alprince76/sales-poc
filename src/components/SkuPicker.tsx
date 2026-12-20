@@ -39,6 +39,7 @@ export function SkuPicker({
   const [open, setOpen] = useState(false);
   const [aktif, setAktif] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const wadah = useRef<HTMLDivElement>(null);
   const listId = useId();
   const { items: hasil, total } = useMemo(() => cariSkuLengkap(produk, q, 50), [produk, q]);
 
@@ -51,7 +52,13 @@ export function SkuPicker({
   };
 
   return (
-    <div className="relative">
+    <div
+      ref={wadah}
+      className="relative"
+      // Tutup hanya bila fokus keluar dari seluruh picker: kotak qty di baris hasil juga bisa difokus & diketik.
+      onBlur={() => setTimeout(() => !wadah.current?.contains(document.activeElement) && setOpen(false), 150)}
+      onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
+    >
       <div className="relative">
         <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <input
@@ -71,7 +78,6 @@ export function SkuPicker({
             setOpen(true);
           }}
           onFocus={() => setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 150)}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') {
               e.preventDefault();
@@ -82,7 +88,7 @@ export function SkuPicker({
             } else if (e.key === 'Enter' && hasil[aktif]) {
               e.preventDefault();
               pilih(hasil[aktif]);
-            } else if (e.key === 'Escape') setOpen(false);
+            }
           }}
           className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-10 text-slate-900 shadow-card placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 [&::-webkit-search-cancel-button]:hidden"
         />

@@ -7,7 +7,10 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type ChangeEvent,
+  type FocusEvent,
   type InputHTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -344,6 +347,40 @@ export function RupiahInput({ value, onChange, ...p }: { value: number | null; o
 }
 
 /** − [qty] + ; step dipakai tombol, input bebas. */
+/**
+ * Kotak angka yang nyaman diketik: isi terpilih saat fokus, angka langsung tersimpan sambil mengetik,
+ * kosong / 0 baru tersimpan saat keluar dari kotak (supaya item tidak hilang di tengah mengetik).
+ */
+export function useDrafAngka(value: number, onChange: (n: number) => void) {
+  const [draf, setDraf] = useState<string | null>(null);
+  const selesai = () => {
+    if (draf !== null && !Number(draf) && value !== 0) onChange(0);
+    setDraf(null);
+  };
+  return {
+    /** Ubah lewat tombol: buang ketikan yang belum tersimpan. */
+    atur: (n: number) => {
+      setDraf(null);
+      onChange(n);
+    },
+    props: {
+      value: draf ?? String(value),
+      onFocus: (e: FocusEvent<HTMLInputElement>) => e.target.select(),
+      onChange: (e: ChangeEvent<HTMLInputElement>) => {
+        const d = e.target.value.replace(/\D/g, '').slice(0, 7);
+        setDraf(d);
+        if (Number(d) > 0) onChange(Number(d));
+      },
+      onBlur: selesai,
+      onKeyDown: (e: ReactKeyboardEvent<HTMLInputElement>) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        e.currentTarget.blur();
+      },
+    },
+  };
+}
+
 export function NumberStepper({
   value,
   onChange,
@@ -362,28 +399,24 @@ export function NumberStepper({
   onIncrementFromZero?: number;
   invalid?: boolean;
 }) {
+  const draf = useDrafAngka(value, onChange);
   const btn = 'flex h-9 w-9 items-center justify-center rounded-lg text-lg font-semibold text-slate-700 hover:bg-slate-100 active:bg-slate-200 disabled:text-slate-300';
   return (
     <div className={cn('inline-flex items-center rounded-xl border bg-white p-0.5', invalid ? 'border-red-300 ring-2 ring-red-500/15' : 'border-slate-200')}>
-      <button type="button" className={btn} aria-label={`Kurangi ${label}`} disabled={value <= min} onClick={() => onChange(Math.max(min, value - step))}>
+      <button type="button" className={btn} aria-label={`Kurangi ${label}`} disabled={value <= min} onClick={() => draf.atur(Math.max(min, value - step))}>
         −
       </button>
       <input
         aria-label={label}
         inputMode="numeric"
-        value={value}
-        onFocus={(e) => e.target.select()}
-        onChange={(e) => {
-          const d = e.target.value.replace(/\D/g, '');
-          onChange(d ? Number(d) : 0);
-        }}
+        {...draf.props}
         className="h-9 w-12 bg-transparent text-center font-semibold tabular text-slate-900 focus:outline-none"
       />
       <button
         type="button"
         className={btn}
         aria-label={`Tambah ${label}`}
-        onClick={() => onChange(value === 0 && onIncrementFromZero ? onIncrementFromZero : value + step)}
+        onClick={() => draf.atur(value === 0 && onIncrementFromZero ? onIncrementFromZero : value + step)}
       >
         +
       </button>

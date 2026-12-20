@@ -36,6 +36,8 @@ beforeAll(() => {
     price: parsed.price.valid,
     avgorder: parsed.avgorder.valid,
     target: parsed.target.valid,
+    targetgt: [],
+    targettoko: [],
   };
 });
 

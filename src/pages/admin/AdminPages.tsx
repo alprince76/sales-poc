@@ -10,10 +10,10 @@ import { daftarToko } from '../../lib/billing';
 import { getPenagihanTerakhir, LABEL_STATUS_BAYAR, ringkasPenagihan } from '../../lib/collection';
 import { ekspor, type FormatEkspor } from '../../lib/csv';
 import { ExportMenu } from '../../components/ExportMenu';
-import { formatQty } from '../../lib/order';
+import { formatQty, itemMemenuhiMoq } from '../../lib/order';
 import { formatTanggal } from '../../lib/dates';
 import { formatRupiah } from '../../lib/format';
-import type { StatusBayar, StatusFaktur } from '../../lib/types';
+import type { PurchaseOrder, StatusBayar, StatusFaktur } from '../../lib/types';
 import { cariKunjungan, isSelesai, progres } from '../../lib/visit';
 import { laporanKunjungan } from '../../lib/laporanKunjungan';
 import { DEFAULT_DATE, formatTimestamp, useData } from '../../state';
@@ -21,12 +21,12 @@ import { AdminPage, Table } from './AdminLayout';
 import { teksTerakhirOrder } from '../../lib/msl';
 import { useMslToko, useRuteMT, WarningBadge } from '../mt/shared';
 
-function SalesSelect({ value, onChange, semua = true }: { value: string; onChange: (v: string) => void; semua?: boolean }) {
+function SalesSelect({ value, onChange, semua = true, channel }: { value: string; onChange: (v: string) => void; semua?: boolean; channel?: 'GT' | 'MT' }) {
   const { salesmen } = useData();
   return (
     <Select label="Salesman" value={value} onChange={onChange}>
       {semua && <option value="">Semua salesman</option>}
-      {(['GT', 'MT'] as const).map((ch) => (
+      {(channel ? [channel] : (['GT', 'MT'] as const)).map((ch) => (
         <optgroup key={ch} label={ch === 'GT' ? 'General Trade' : 'Modern Trade'}>
           {salesmen
             .filter((s) => s.channel === ch)
@@ -599,16 +599,20 @@ export function PenagihanPage() {
 
 // ───────────────────────── Purchase Order ─────────────────────────
 
-type KolomPO = 'no' | 'ch' | 'tanggal' | 'salesman' | 'toko' | 'sku' | 'total' | 'status';
+type KolomPO = 'no' | 'item' | 'tanggal' | 'salesman' | 'toko' | 'sku' | 'total' | 'status';
 
-export function POPage() {
+export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
   const izinPO = useIzin('ops.po');
   const { sesi } = useAuth();
   const toast = useToast();
-  const { aktivitas, poArsip, arsipkanPO, pulihkanPO, masterIdx, salesmen, channelToko } = useData();
+  const { aktivitas, poArsip: semuaArsip, arsipkanPO, pulihkanPO, masterIdx, salesmen, channelToko, produk } = useData();
+  const poSemua = useMemo(() => aktivitas.po.filter((p) => channelToko(p.kode_toko) === channel), [aktivitas.po, channelToko, channel]);
+  const poArsip = useMemo(() => semuaArsip.filter((p) => channelToko(p.kode_toko) === channel), [semuaArsip, channelToko, channel]);
+  const produkMap = useMemo(() => new Map(produk.map((p) => [p.kode_sku, p])), [produk]);
+  /** ITEM: SKU yang qty-nya memenuhi MOQ (hanya GT yang punya MOQ). */
+  const jumlahItem = (p: PurchaseOrder) => p.items.filter((i) => itemMemenuhiMoq(i, produkMap, channel)).length;
   const [tab, setTab] = useState<'aktif' | 'dihapus'>('aktif');
   const [sales, setSales] = useState('');
-  const [channel, setChannel] = useState('');
   const [divisi, setDivisi] = useState('');
   const [buka, setBuka] = useState<string | null>(null);
   const [pilih, setPilih] = useState<Set<string>>(new Set());
@@ -618,14 +622,14 @@ export function POPage() {
   const namaSR = (k: string) => salesmen.find((s) => s.kode === k)?.nama ?? k;
   const bolehHapus = izinPO.hapus;
   const dihapus = tab === 'dihapus';
-  const sumber = dihapus ? poArsip : aktivitas.po;
+  const sumber = dihapus ? poArsip : poSemua;
   const tersaring = sumber
-    .filter((p) => (!sales || p.kode_salesman === sales) && (!channel || channelToko(p.kode_toko) === channel) && (!divisi || p.items.some((i) => i.divisi === divisi)))
+    .filter((p) => (!sales || p.kode_salesman === sales) && (!divisi || p.items.some((i) => i.divisi === divisi)))
     .slice()
     .reverse(); // urutan asal: terbaru di atas
   const rows = urutkan(tersaring, urut, {
     no: (p) => p.no_po,
-    ch: (p) => channelToko(p.kode_toko),
+    item: jumlahItem,
     tanggal: (p) => p.tanggal,
     salesman: (p) => namaSR(p.kode_salesman),
     toko: (p) => nama(p.kode_toko),
@@ -646,7 +650,7 @@ export function POPage() {
   const semuaDivisi = Array.from(new Set(sumber.flatMap((p) => p.items.map((i) => i.divisi)))).sort();
 
   // Pilihan dibersihkan saat tab atau filter berganti.
-  useEffect(() => setPilih(new Set()), [tab, sales, channel, divisi]);
+  useEffect(() => setPilih(new Set()), [tab, sales, divisi]);
   const terpilih = rows.filter((p) => pilih.has(p.id));
   const semuaTerpilih = rows.length > 0 && terpilih.length === rows.length;
   const sebagian = terpilih.length > 0 && !semuaTerpilih;
@@ -671,7 +675,7 @@ export function POPage() {
   const exportCSV = (fmt: FormatEkspor) =>
     ekspor(
       fmt,
-      'purchase-order-erp',
+      `purchase-order-${channel.toLowerCase()}-erp`,
       (
         rows.flatMap((p) =>
           p.items.map((i) => ({
@@ -698,7 +702,7 @@ export function POPage() {
 
   return (
     <AdminPage
-      title="Purchase Order"
+      title={`Purchase Order ${channel}`}
       description="PO yang dikirim salesman. Export = payload untuk ERP pusat (simulasi), format CSV / TXT / Excel."
       actions={
         izinPO.ubah && !dihapus ? <ExportMenu onExport={exportCSV} disabled={!rows.length} label="Export ke ERP" /> : undefined
@@ -719,17 +723,12 @@ export function POPage() {
               value={tab}
               onChange={setTab}
               options={[
-                { value: 'aktif', label: `Aktif (${aktivitas.po.length})` },
+                { value: 'aktif', label: `Aktif (${poSemua.length})` },
                 { value: 'dihapus', label: `Dihapus (${poArsip.length})` },
               ]}
             />
           )}
-          <Select label="Channel" value={channel} onChange={setChannel}>
-            <option value="">Semua channel</option>
-            <option value="GT">General Trade</option>
-            <option value="MT">Modern Trade</option>
-          </Select>
-          <SalesSelect value={sales} onChange={setSales} />
+          <SalesSelect value={sales} onChange={setSales} channel={channel} />
           <Select label="Principal" value={divisi} onChange={setDivisi}>
             <option value="">Semua principal</option>
             {semuaDivisi.map((d) => (
@@ -779,11 +778,11 @@ export function POPage() {
                 </th>
               )}
               {judul('no', 'No PO')}
-              {judul('ch', 'Ch')}
               {judul('tanggal', 'Tanggal')}
               {judul('salesman', 'Salesman')}
               {judul('toko', 'Toko')}
               {judul('sku', 'SKU', true)}
+              {channel === 'GT' && judul('item', 'Item', true)}
               {judul('total', 'Total', true)}
               {judul('status', 'Status')}
             </tr>
@@ -804,15 +803,15 @@ export function POPage() {
                   </td>
                 )}
                 <td className="font-mono text-xs font-medium text-slate-900">{p.no_po}</td>
-                <td>
-                  <Badge tone={channelToko(p.kode_toko) === 'MT' ? 'violet' : 'gray'} dot={false}>
-                    {channelToko(p.kode_toko)}
-                  </Badge>
-                </td>
                 <td className="whitespace-nowrap">{formatTanggal(p.tanggal)}</td>
                 <td className="whitespace-nowrap">{namaSR(p.kode_salesman)}</td>
                 <td>{nama(p.kode_toko)}</td>
                 <td className="text-right tabular">{p.items.length}</td>
+                {channel === 'GT' && (
+                  <td className="text-right tabular" title="SKU yang qty-nya memenuhi MOQ">
+                    {jumlahItem(p)}
+                  </td>
+                )}
                 <td className="whitespace-nowrap text-right font-semibold tabular">{formatRupiah(p.total)}</td>
                 <td>
                   <div className="flex flex-wrap gap-1">
@@ -828,12 +827,13 @@ export function POPage() {
               </tr>
               {buka === p.id && (
                 <tr className="bg-slate-50/70">
-                  <td colSpan={bolehHapus ? 9 : 8}>
+                  <td colSpan={(bolehHapus ? 8 : 7) + (channel === 'GT' ? 1 : 0)}>
                     <ul className="divide-y divide-slate-200/70">
                       {p.items.map((i) => (
                         <li key={i.kode_sku} className="flex justify-between gap-3 py-1.5 text-xs">
                           <span>
                             <span className="font-mono text-slate-500">{i.kode_sku}</span> {i.nama_sku} <span className="text-slate-500">· {i.divisi}</span>
+                            {!itemMemenuhiMoq(i, produkMap, channel) && <span className="ml-1.5 font-medium text-amber-700">di bawah MOQ {produkMap.get(i.kode_sku)?.moq}</span>}
                           </span>
                           <span className="whitespace-nowrap tabular">
                             {formatQty(i.qty, { satuan: i.satuan, isi_karton: i.isi_karton ?? 1 })} × {formatRupiah(i.harga)} = <span className="font-semibold">{formatRupiah(i.subtotal)}</span>

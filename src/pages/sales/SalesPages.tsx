@@ -12,8 +12,10 @@ import { daftarInkasso, type BarisInkasso } from '../../lib/inkasso';
 import { getPenagihanTerakhir, LABEL_STATUS_BAYAR, ringkasPenagihan } from '../../lib/collection';
 import { bulanDari, formatBulan, formatTanggal, geserBulan } from '../../lib/dates';
 import { formatDesimal2, formatRupiah } from '../../lib/format';
+import { TargetPanel } from '../../components/TargetPanel';
 import { ringkasPO } from '../../lib/order';
-import { progres } from '../../lib/visit';
+import { nilaiDariPO, pencapaianGT } from '../../lib/target';
+import { callPlanBulan, nonRoute, progres } from '../../lib/visit';
 import { formatJam, formatTimestamp, latestUpdate, useData } from '../../state';
 import { SalesBody, SalesHeader } from './SalesLayout';
 import { useSalesSession } from './session';
@@ -290,24 +292,25 @@ function NonRouteList({ onPilih }: { onPilih: (kode: string) => void }) {
 
 export function AktivitasPage() {
   const { kode, setKode, D, salesmen } = useSalesSession();
-  const { aktivitas, updatedAt, masterIdx, data, produk, channelToko } = useData();
+  const { aktivitas, updatedAt, masterIdx, data, raw, produk, channelToko } = useData();
   const hasil = useKunjungan(kode, D);
   const [mode, setMode] = useState<'hari' | 'bulan'>('hari');
   const [bulan, setBulan] = useState(() => bulanDari(D));
   const awalan = mode === 'hari' ? D : bulan;
-  const prog = progres(aktivitas.kunjungan, kode, D, hasil.baris.map((b) => b.kode_toko));
-  // Resume bulanan: plan call = toko terjadwal di PJP tiap hari pada bulan itu; call = yang sudah selesai.
-  const progBulan = useMemo(() => {
-    const plan = new Set(data.pjp.filter((p) => normKode(p.kode_salesman) === normKode(kode) && p.tanggal_kunjungan.startsWith(bulan)).map((p) => `${p.tanggal_kunjungan}|${normKode(p.kode_toko)}`));
-    const selesai = aktivitas.kunjungan.filter((k) => k.kode_salesman === normKode(kode) && !!k.selesaiAt && plan.has(`${k.tanggal}|${k.kode_toko}`)).length;
-    return { selesai, total: plan.size };
-  }, [data.pjp, aktivitas.kunjungan, kode, bulan]);
+  const jadwal = hasil.baris.map((b) => b.kode_toko);
+  const prog = progres(aktivitas.kunjungan, kode, D, jadwal);
+  const progBulan = useMemo(() => callPlanBulan(aktivitas.kunjungan, data.pjp, kode, bulan), [data.pjp, aktivitas.kunjungan, kode, bulan]);
   const callPlan = mode === 'hari' ? prog : progBulan;
   const pen = aktivitas.penagihan.filter((p) => p.kode_salesman === kode && p.tanggal.startsWith(awalan));
   const rp = ringkasPenagihan(pen);
   const po = aktivitas.po.filter((p) => p.kode_salesman === kode && p.tanggal.startsWith(awalan));
   const produkMap = useMemo(() => new Map(produk.map((p) => [p.kode_sku, p])), [produk]);
   const rpo = ringkasPO(po, produkMap, channelToko);
+  const bulanTarget = mode === 'hari' ? bulanDari(D) : bulan;
+  const target = useMemo(
+    () => pencapaianGT(raw.targetgt, nilaiDariPO(aktivitas.po.filter((p) => p.kode_salesman === kode && p.tanggal.startsWith(bulanTarget) && (mode === 'bulan' || p.tanggal <= D))), bulanTarget, kode),
+    [raw.targetgt, aktivitas.po, kode, bulanTarget, mode, D],
+  );
   const penHari = aktivitas.penagihan.filter((p) => p.kode_salesman === kode && p.tanggal === D);
   const poHari = aktivitas.po.filter((p) => p.kode_salesman === kode && p.tanggal === D);
   const stok = aktivitas.stok.filter((s) => s.kode_salesman === kode && s.tanggal === D);
@@ -349,13 +352,15 @@ export function AktivitasPage() {
           )}
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <SummaryCard label="CALL VS PLAN CALL" value={`${callPlan.selesai}/${callPlan.total}`} accent="green" />
+          <SummaryCard label="CALL VS PLAN CALL" value={`${callPlan.selesai}/${callPlan.total}`} accent="green" hint={mode === 'hari' ? 'Toko jadwal (On Route)' : 'Termasuk Non Route'} />
+          {mode === 'hari' && <SummaryCard label="NON ROUTE" value={nonRoute(aktivitas.kunjungan, kode, D, jadwal)} accent="green" hint="Kunjungan selesai di luar jadwal" />}
           <SummaryCard label="AR COLLECTION" value={formatRupiah(rp.terkumpul)} accent="green" />
-          <SummaryCard label="TOTAL EC" value={rpo.ec} accent="brand" />
+          <SummaryCard label="TOTAL EC" value={rpo.ec} accent="brand" hint="Toko dengan PO" />
           <SummaryCard label="TOTAL ITEM" value={rpo.totalItem} accent="brand" hint="SKU memenuhi MOQ" />
           <SummaryCard label="ITEM/EC" value={formatDesimal2(rpo.itemPerEc)} accent="brand" />
           <SummaryCard label="TOTAL NILAI PO" value={formatRupiah(rpo.nilai)} accent="brand" />
         </div>
+        <TargetPanel judul={`Target sales ${formatBulan(bulanTarget)}`} ket={mode === 'hari' ? `Realisasi tanggal 1 s.d. ${formatTanggal(D)}` : undefined} data={target} />
 
         <div>
           <SectionTitle>Riwayat hari ini</SectionTitle>

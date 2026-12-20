@@ -1,6 +1,6 @@
 /** Ringkasan & warning setelah upload (US-A1, US-A2). Pure. */
 import { normKode } from './billing';
-import { normGroup } from './target';
+import { normDivisi, normGroup } from './target';
 import { todayJakarta } from './dates';
 import { barisMingguan, mingguKe } from './pjp';
 import { kunciBaris } from './jenisData';
@@ -182,6 +182,40 @@ export function ringkasUpload(
         { label: 'Baris target', nilai: data.target.length.toLocaleString('id-ID') },
         { label: 'Customer group', nilai: groups.length.toLocaleString('id-ID') },
         { label: 'Periode', nilai: [...new Set(data.target.map((t) => t.periode))].sort().join(', ') || '–' },
+      ],
+      warning,
+    };
+  }
+
+  if (tipe === 'targetgt') {
+    const salesGT = new Set(data.master.filter((m) => chOf(m) === 'GT').map((m) => normKode(m.kode_salesman)));
+    const principal = new Set(data.produk.map((p) => normDivisi(p.divisi)));
+    const asingSales = kodeTidakAda(data.targetgt.map((t) => t.kode_salesman), salesGT);
+    if (data.master.length && asingSales.length) warning.push(`${asingSales.length} salesman tidak ada di Data Store GT: ${contoh(asingSales)}`);
+    const asing = [...new Set(data.targetgt.filter((t) => !principal.has(normDivisi(t.divisi))).map((t) => t.divisi))];
+    if (data.produk.length && asing.length) warning.push(`${asing.length} principal tidak ada di Master SKU, jadi pencapaiannya selalu 0: ${contoh(asing)}`);
+    return {
+      baris: [
+        { label: 'Baris target', nilai: data.targetgt.length.toLocaleString('id-ID') },
+        { label: 'Salesman', nilai: new Set(data.targetgt.map((t) => normKode(t.kode_salesman))).size.toLocaleString('id-ID') },
+        { label: 'Periode', nilai: [...new Set(data.targetgt.map((t) => t.periode))].sort().join(', ') || '–' },
+      ],
+      warning,
+    };
+  }
+
+  if (tipe === 'targettoko') {
+    const toko = new Set(data.targettoko.map((t) => normKode(t.kode_toko)));
+    const tokoMT = new Set(data.master.filter((m) => chOf(m) === 'MT').map((m) => normKode(m.kode_toko)));
+    const asingToko = kodeTidakAda(toko, tokoMT);
+    if (data.master.length && asingToko.length) warning.push(`${asingToko.length} toko tidak ada di Data Store MT: ${contoh(asingToko)}`);
+    const asing = kodeTidakAda(data.targettoko.map((t) => t.kode_sku), new Set(data.produk.map((p) => normKode(p.kode_sku))));
+    if (data.produk.length && asing.length) warning.push(`${asing.length} SKU di Target Toko tidak ada di Master SKU: ${contoh(asing)}`);
+    return {
+      baris: [
+        { label: 'Baris target', nilai: data.targettoko.length.toLocaleString('id-ID') },
+        { label: 'Toko', nilai: toko.size.toLocaleString('id-ID') },
+        { label: 'Periode', nilai: [...new Set(data.targettoko.map((t) => t.periode))].sort().join(', ') || '–' },
       ],
       warning,
     };

@@ -1,6 +1,6 @@
 /** Jenis data master yang dikelola admin (kartu Data & Upload + submenu Master Data). Pure. */
 import { normKode } from './billing';
-import { kunciTarget } from './target';
+import { kunciTarget, kunciTargetGT, kunciTargetToko } from './target';
 import type { TipeData } from './parse';
 import type { DataSet } from './types';
 import type { ChannelUpload } from './upload';
@@ -28,6 +28,8 @@ export const JENIS_DATA: JenisData[] = [
   { id: 'sku-listed-mt', tipe: 'msl', nama: 'Data SKU Listed per Store MT', menu: 'SKU Listed MT', desc: 'SKU yang wajib ada di outlet MT (status_listed YES/NO)' },
   { id: 'avg-order-mt', tipe: 'avgorder', nama: 'Data Avg Order MT', menu: 'Avg Order MT', desc: 'Rata-rata order per outlet MT per SKU (Pcs), tampil di bawah nama SKU saat input PO MT' },
   { id: 'target-sales-mt', tipe: 'target', nama: 'Data Target Sales MT', menu: 'Target Sales MT', desc: 'Target rupiah per SKU per customer group per bulan; berkurang oleh PO semua outlet MT di group itu' },
+  { id: 'target-toko-mt', tipe: 'targettoko', nama: 'Data Target Toko MT', menu: 'Target Toko MT', desc: 'Target rupiah per outlet MT per SKU per bulan (angka jadi, mis. dari kontribusi SS rata-rata 5 bulan)' },
+  { id: 'target-sales-gt', tipe: 'targetgt', nama: 'Data Target Sales GT', menu: 'Target Sales GT', desc: 'Target rupiah per salesman GT per principal per bulan' },
   { id: 'histori-gt', tipe: 'histori', nama: 'Data Historical Order Outlet GT', menu: 'Historical Order GT', desc: 'Pembelian toko per SKU (suggested order, last order, SKU Listed)' },
   { id: 'price', tipe: 'price', nama: 'Price List', menu: 'Price List', desc: 'Harga per SKU per channel (GT/MT; kosong = semua). Menggantikan harga Master SKU' },
 ];
@@ -64,6 +66,10 @@ export function kunciBaris(tipe: TipeData, r: Record<string, unknown>): string |
       return `${k(r.kode_toko)}|${k(r.kode_sku)}`;
     case 'target':
       return kunciTarget(String(r.customer_group ?? ''), String(r.kode_sku ?? ''), String(r.periode ?? ''));
+    case 'targetgt':
+      return kunciTargetGT(String(r.kode_salesman ?? ''), String(r.divisi ?? ''), String(r.periode ?? ''));
+    case 'targettoko':
+      return kunciTargetToko(String(r.kode_toko ?? ''), String(r.kode_sku ?? ''), String(r.periode ?? ''));
     case 'pjp':
       return `${k(r.kode_salesman)}|${r.tanggal_kunjungan || `M${r.minggu}-${k(r.hari)}`}|${k(r.kode_toko)}`;
     default:
@@ -86,6 +92,8 @@ export function cekDuplikat(tipe: TipeData, rows: Record<string, unknown>[], bar
     msl: 'Kombinasi toko + SKU',
     avgorder: 'Kombinasi toko + SKU',
     target: 'Kombinasi group + SKU + periode',
+    targetgt: 'Kombinasi salesman + principal + periode',
+    targettoko: 'Kombinasi toko + SKU + periode',
     pjp: 'Kunjungan salesman + jadwal + toko',
   };
   return `${label[tipe] ?? 'Data'} sudah ada (baris ${i + 1}).`;

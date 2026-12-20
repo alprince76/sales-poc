@@ -68,7 +68,7 @@ describe('upload PJP mingguan', () => {
   it('upload ulang memperbarui per minggu + hari + toko; ringkasan menampilkan minggu hari ini', () => {
     const u = gabungUpsert('pjp', [mingguan('T1', 1, 'Senin')], [{ ...mingguan('T1', 1, 'Senin'), urutan: 2 }, mingguan('T1', 2, 'Senin')]);
     expect(u.rows).toHaveLength(2);
-    const data = { master: [], rovi: [], pjp: u.rows as Kunjungan[], produk: [], rules: [], histori: [], msl: [], price: [], avgorder: [], target: [] };
+    const data = { master: [], rovi: [], pjp: u.rows as Kunjungan[], produk: [], rules: [], histori: [], msl: [], price: [], avgorder: [], target: [], targetgt: [], targettoko: [] };
     const r = ringkasUpload('pjp', data, { rupiah: String, tanggal: String });
     expect(r.baris.find((b) => b.label === 'Hari ini')!.nilai).toMatch(/Minggu [1-4]$/);
   });

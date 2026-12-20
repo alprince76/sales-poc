@@ -277,7 +277,7 @@ export function itemMemenuhiMoq(item: Pick<ItemPO, 'kode_sku' | 'qty'>, produk: 
 }
 
 export interface RingkasanPO {
-  /** EC: toko unik yang submit minimal 1 PO. */
+  /** EC: pasangan toko + tanggal yang kunjungannya selesai atau punya PO. */
   ec: number;
   totalItem: number;
   /** Total Item ÷ EC (0 bila EC 0). */
@@ -285,16 +285,21 @@ export interface RingkasanPO {
   nilai: number;
 }
 
-export function ringkasPO(po: readonly Pick<PurchaseOrder, 'kode_toko' | 'items' | 'total'>[], produk: ReadonlyMap<string, Pick<ProdukLengkap, 'moq' | 'punyaMoq'>>, channelToko: (kodeToko: string) => 'GT' | 'MT' = () => 'GT'): RingkasanPO {
-  const toko = new Set<string>();
+/** Kunci "tanggal|toko" yang dihitung EC = 1: ada PO. Kunjungan selesai tanpa PO bukan EC (masuk Call, lihat visit.ts). */
+export const kunciEc = (po: readonly { kode_toko: string; tanggal?: string }[]): Set<string> => new Set(po.map((p) => `${p.tanggal ?? ''}|${normKode(p.kode_toko)}`));
+
+export function ringkasPO(
+  po: readonly (Pick<PurchaseOrder, 'kode_toko' | 'items' | 'total'> & { tanggal?: string })[],
+  produk: ReadonlyMap<string, Pick<ProdukLengkap, 'moq' | 'punyaMoq'>>,
+  channelToko: (kodeToko: string) => 'GT' | 'MT' = () => 'GT',
+): RingkasanPO {
   let totalItem = 0;
   let nilai = 0;
   for (const p of po) {
-    toko.add(normKode(p.kode_toko));
     nilai += p.total;
     const ch = channelToko(p.kode_toko);
     for (const i of p.items) if (itemMemenuhiMoq(i, produk, ch)) totalItem++;
   }
-  const ec = toko.size;
+  const ec = kunciEc(po).size;
   return { ec, totalItem, itemPerEc: ec ? Math.round((totalItem / ec) * 100) / 100 : 0, nilai };
 }

@@ -5,6 +5,7 @@
 import { handleAktivitas, pilihAktStore } from '../netlify/lib/aktivitas';
 import { handleAuth, pilihAuthStore, sesiDari } from '../netlify/lib/auth';
 import { handle } from '../netlify/lib/handler';
+import { handleSs, pilihSsStore } from '../netlify/lib/ss';
 import { pilihStore } from '../netlify/lib/store';
 
 export interface Env {
@@ -22,7 +23,8 @@ export default {
     const akt = path === '/api/aktivitas';
     const auth = /^\/api\/(auth|pengguna|peran|audit)(\/|$)/.test(path);
     const data = /^\/api\/data(\/|$)/.test(path);
-    if (!akt && !auth && !data) return env.ASSETS.fetch(req);
+    const ss = path === '/api/ss';
+    if (!akt && !auth && !data && !ss) return env.ASSETS.fetch(req);
     try {
       const vars = env as unknown as Record<string, string | undefined>;
       const siap = pilihAuthStore(vars);
@@ -31,6 +33,7 @@ export default {
       const authStore = await siap;
       if (auth) return await handleAuth(req, authStore);
       const sesi = await sesiDari(req, authStore);
+      if (ss) return await handleSs(req, pilihSsStore(vars), pilihStore(vars), sesi);
       return akt ? await handleAktivitas(req, pilihAktStore(vars), sesi) : await handle(req, pilihStore(vars), sesi);
     } catch (e) {
       console.error(e);

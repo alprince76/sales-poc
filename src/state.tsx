@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { indexFaktur, indexMaster, normKode, type FakturIndex } from './lib/billing';
 import { applyPenagihan } from './lib/collection';
 import { indexMsl, indexTransaksi, type IndexTransaksi } from './lib/msl';
-import { barisRealisasi, indexTargetSales, type IndexTargetSales } from './lib/target';
+import { barisRealisasi, indexTargetSales, indexTargetToko, type IndexTargetSales, type IndexTargetToko } from './lib/target';
 import { bentangPjp } from './lib/pjp';
 import { awalBulan } from './lib/progres';
 import { arsipkanPO as arsipkanDaftar, poAktif, poArsip as saringArsip, pulihkanPO as pulihkanDaftar } from './lib/arsip';
@@ -99,7 +99,10 @@ interface Meta {
 export const INTERVAL_SINKRON = 60_000;
 
 const semua = <V,>(v: V) => Object.fromEntries(SEMUA_TIPE.map((t) => [t, v])) as Record<TipeData, V>;
-const EMPTY_DATA: DataSet = { master: [], rovi: [], pjp: [], produk: [], rules: [], histori: [], msl: [], price: [], avgorder: [], target: [] };
+const EMPTY_DATA: DataSet = { master: [], rovi: [], pjp: [], produk: [], rules: [], histori: [], msl: [], price: [], avgorder: [], target: [], targetgt: [], targettoko: [] };
+/** Jenis data yang tidak ada di file contoh: langsung kosong, tanpa mengunduh file contoh. */
+const TANPA_CONTOH: ReadonlySet<TipeData> = new Set<TipeData>(['avgorder', 'target', 'targetgt', 'targettoko']);
+const dataContoh = (tipe: readonly TipeData[]): Promise<DataSet> => (tipe.every((t) => TANPA_CONTOH.has(t)) ? Promise.resolve(EMPTY_DATA) : fetchDummy());
 const EMPTY_AKT: Aktivitas = { penagihan: [], stok: [], po: [], kunjungan: [], retur: [], resetprogres: [] };
 const metaKosong = (): Meta => ({ sumber: semua<Sumber>('dummy'), updatedAt: semua<string | null>(null), version: semua<number | null>(null) });
 const salinMeta = (m: Meta): Meta => ({ sumber: { ...m.sumber }, updatedAt: { ...m.updatedAt }, version: { ...m.version } });
@@ -152,7 +155,7 @@ async function fetchDummy(): Promise<DataSet> {
   const res = await fetch(DUMMY_URL);
   if (!res.ok) throw new Error(`Gagal memuat data dummy (${res.status})`);
   const p = bacaDataSet(bacaWorkbook(new Uint8Array(await res.arrayBuffer())));
-  return { master: p.master.valid, rovi: p.rovi.valid, pjp: p.pjp.valid, produk: p.produk.valid, rules: p.rules.valid, histori: p.histori.valid, msl: p.msl.valid, price: p.price.valid, avgorder: p.avgorder.valid, target: p.target.valid };
+  return { master: p.master.valid, rovi: p.rovi.valid, pjp: p.pjp.valid, produk: p.produk.valid, rules: p.rules.valid, histori: p.histori.valid, msl: p.msl.valid, price: p.price.valid, avgorder: p.avgorder.valid, target: p.target.valid, targetgt: p.targetgt.valid, targettoko: p.targettoko.valid };
 }
 
 export function newId(): string {
@@ -203,6 +206,8 @@ interface Ctx {
   avgIdx: Map<string, number>;
   /** Target Sales MT per customer group (realisasi dari PO semua salesman). */
   targetSales: IndexTargetSales;
+  /** Target Sales MT per toko per SKU. */
+  targetToko: IndexTargetToko;
   /** Histori + PO aplikasi → dasar warning MSL yang dinamis. */
   trxIdx: IndexTransaksi;
   aktivitas: Aktivitas;
@@ -365,12 +370,14 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
         );
         if (!bolehSimpanLokal(PRODUKSI)) {
           // Produksi: jangan menggantikan data asli dengan data contoh hanya karena server sesaat tidak terjangkau.
-          if (!srv && butuhDummy.length) throw new Error(`Server data tidak terjangkau. Data belum bisa dimuat (${butuhDummy.join(', ')}).`);
+          // Jenis opsional yang memang belum pernah diisi di server boleh kosong saat offline.
+          const wajib = butuhDummy.filter((t) => !TANPA_CONTOH.has(t) || m.sumber[t] === 'server');
+          if (!srv && wajib.length) throw new Error(`Server data tidak terjangkau. Data belum bisa dimuat (${wajib.join(', ')}).`);
           if (gagalUnduh.length) throw new Error(`Gagal mengunduh data dari server: ${gagalUnduh.join(', ')}.`);
         }
         if (butuhDummy.length) {
           const now = new Date().toISOString();
-          const d = await fetchDummy();
+          const d = await dataContoh(butuhDummy);
           for (const t of butuhDummy) {
             (next as Record<TipeData, unknown[]>)[t] = d[t];
             if (nm.sumber[t] !== 'dummy' || !nm.updatedAt[t]) nm.updatedAt[t] = now;
@@ -421,7 +428,7 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
         }),
       );
       if (hilang.length) {
-        const d = await fetchDummy();
+        const d = await dataContoh(hilang);
         const now = new Date().toISOString();
         for (const t of hilang) {
           patch[t] = d[t];
@@ -860,10 +867,9 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     };
   }, [raw, pjp, aktivitas.penagihan, aktivitas.retur, lingkupKey]);
 
-  const targetSales = useMemo(
-    () => indexTargetSales(raw.target, raw.master, barisRealisasi(poTampil, realisasiLain, lingkupKey ? lingkupKey.split('|') : null)),
-    [raw.target, raw.master, poTampil, realisasiLain, lingkupKey],
-  );
+  const realisasi = useMemo(() => barisRealisasi(poTampil, realisasiLain, lingkupKey ? lingkupKey.split('|') : null), [poTampil, realisasiLain, lingkupKey]);
+  const targetSales = useMemo(() => indexTargetSales(raw.target, raw.master, realisasi), [raw.target, raw.master, realisasi]);
+  const targetToko = useMemo(() => indexTargetToko(raw.targettoko, realisasi), [raw.targettoko, realisasi]);
 
   const trxIdx = useMemo(() => indexTransaksi(raw.histori, poTampil), [raw.histori, poTampil]);
 
@@ -874,6 +880,7 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     ...derived,
     trxIdx,
     targetSales,
+    targetToko,
     keranjang,
     setQtyKeranjang,
     kosongkanKeranjang,

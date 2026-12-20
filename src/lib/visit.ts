@@ -1,7 +1,7 @@
 /** Status kunjungan (stepper Stok → Collection → PO). Immutable helpers. */
 import type { ISODate } from './dates';
 import { normKode } from './billing';
-import type { HasilLangkah, LangkahKunjungan, StatusKunjungan } from './types';
+import type { HasilLangkah, Kunjungan, LangkahKunjungan, StatusKunjungan } from './types';
 
 // Langkah Retur di-take out dari alur kunjungan (tipe 'retur' tetap ada agar data lama aman).
 export const LANGKAH: LangkahKunjungan[] = ['stok', 'collection', 'po'];
@@ -91,4 +91,19 @@ export function progres(list: readonly StatusKunjungan[], sales: string, D: ISOD
   const set = new Set(kodeToko.map(normKode));
   const selesai = list.filter((s) => s.kode_salesman === sa && s.tanggal === D && set.has(s.kode_toko) && s.selesaiAt).length;
   return { selesai, total: set.size };
+}
+
+/** Jumlah kunjungan selesai di luar toko jadwal (Non Route) pada tanggal D. */
+export function nonRoute(list: readonly StatusKunjungan[], sales: string, D: ISODate, tokoJadwal: readonly string[]): number {
+  const sa = normKode(sales);
+  const jadwal = new Set(tokoJadwal.map(normKode));
+  return new Set(list.filter((s) => normKode(s.kode_salesman) === sa && s.tanggal === D && isSelesai(s)).map((s) => normKode(s.kode_toko)).filter((k) => !jadwal.has(k))).size;
+}
+
+/** Call vs plan sebulan ("YYYY-MM"). Kunjungan Non Route yang selesai menambah call dan plan. */
+export function callPlanBulan(list: readonly StatusKunjungan[], pjp: readonly Pick<Kunjungan, 'kode_salesman' | 'kode_toko' | 'tanggal_kunjungan'>[], sales: string, bulan: string) {
+  const sa = normKode(sales);
+  const plan = new Set(pjp.filter((p) => p.tanggal_kunjungan.startsWith(bulan) && normKode(p.kode_salesman) === sa).map((p) => `${p.tanggal_kunjungan}|${normKode(p.kode_toko)}`));
+  const call = new Set(list.filter((s) => s.tanggal.startsWith(bulan) && normKode(s.kode_salesman) === sa && isSelesai(s)).map((s) => `${s.tanggal}|${normKode(s.kode_toko)}`));
+  return { selesai: call.size, total: new Set([...plan, ...call]).size };
 }

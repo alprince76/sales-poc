@@ -1,0 +1,69 @@
+/** Klien API Secondary Sales (/api/ss) + hitungan dashboard SS. */
+import { normKode } from './billing';
+import type { NilaiGT } from './target';
+import type { RealisasiRow, SsRow } from './types';
+import { bacaJson, gzip, RemoteError, TAK_TERJANGKAU, ulangiSementara } from './remote';
+
+export type ChannelSs = 'GT' | 'MT';
+
+export function ambilSs(channel: ChannelSs, bulan: string, fetcher: typeof fetch = fetch): Promise<SsRow[]> {
+  return ulangiSementara(async () => {
+    let res: Response;
+    try {
+      res = await fetcher(`/api/ss?channel=${channel}&bulan=${bulan}`, { cache: 'no-store' });
+    } catch {
+      throw new RemoteError(TAK_TERJANGKAU, 0);
+    }
+    const rows = await bacaJson<[string, string, string, number, number][]>(res);
+    return rows.map(([tanggal, kode_toko, kode_sku, qty, nilai]) => ({ tanggal, kode_toko, kode_sku, qty, nilai }));
+  });
+}
+
+/** Simpan satu file sekaligus (atomik di server). Aman diulang: kunci sama ditimpa. */
+export async function simpanSs(channel: ChannelSs, items: SsRow[], ganti: boolean, fetcher: typeof fetch = fetch): Promise<{ jumlah: number; bulan: string[] }> {
+  const teks = JSON.stringify({ channel, ganti, items });
+  const zip = await gzip(teks);
+  return ulangiSementara(async () => {
+    let res: Response;
+    try {
+      res = await fetcher('/api/ss', {
+        method: 'POST',
+        headers: zip ? { 'content-type': 'application/octet-stream', 'x-body-encoding': 'gzip' } : { 'content-type': 'application/json' },
+        body: zip ?? teks,
+      });
+    } catch {
+      throw new RemoteError(TAK_TERJANGKAU, 0);
+    }
+    return bacaJson(res);
+  });
+}
+
+/** SS → bentuk realisasi target per toko + SKU + bulan. */
+export const realisasiSs = (rows: readonly SsRow[]): RealisasiRow[] => rows.map((r) => ({ kode_toko: r.kode_toko, kode_sku: r.kode_sku, bulan: r.tanggal.slice(0, 7), nilai: r.nilai }));
+
+export const TANPA_SALES = '';
+
+/** SS GT → nilai per salesman + principal. Salesman = pemegang toko di Master Toko. */
+export function nilaiGTdariSs(rows: readonly SsRow[], salesToko: (kodeToko: string) => string | undefined, divisiSku: (kodeSku: string) => string | undefined): NilaiGT[] {
+  return rows.map((r) => ({ kode_salesman: normKode(salesToko(r.kode_toko) ?? TANPA_SALES), divisi: divisiSku(r.kode_sku) ?? 'Tanpa principal', nilai: r.nilai }));
+}
+
+export interface SsToko {
+  kode_toko: string;
+  nilai: number;
+  qty: number;
+  /** Jumlah SKU unik dengan nilai penjualan. */
+  sku: number;
+}
+
+export function ssPerToko(rows: readonly SsRow[]): SsToko[] {
+  const m = new Map<string, { nilai: number; qty: number; sku: Set<string> }>();
+  for (const r of rows) {
+    let x = m.get(r.kode_toko);
+    if (!x) m.set(r.kode_toko, (x = { nilai: 0, qty: 0, sku: new Set() }));
+    x.nilai += r.nilai;
+    x.qty += r.qty;
+    x.sku.add(r.kode_sku);
+  }
+  return [...m].map(([kode_toko, x]) => ({ kode_toko, nilai: x.nilai, qty: x.qty, sku: x.sku.size })).sort((a, b) => b.nilai - a.nilai);
+}

@@ -10,7 +10,8 @@ import { DataProvider } from './state';
 import { Button } from './components/ui';
 import { AdminLayout } from './pages/admin/AdminLayout';
 import { PenagihanPage, POPage, RuteAdminPage, StokPage, TokoFakturPage } from './pages/admin/AdminPages';
-import { DashboardGTPage, DashboardMTPage } from './pages/admin/DashboardPage';
+import { DashboardGTPage } from './pages/admin/DashboardGT';
+import { DashboardMTPage } from './pages/admin/DashboardMT';
 import { DataPage } from './pages/admin/DataPage';
 import { MasterPage } from './pages/admin/MasterPage';
 import { SalesLayout } from './pages/sales/SalesLayout';
@@ -131,7 +132,9 @@ export function App() {
         <Route path="rute" element={<Wajib menu="ops.rute"><RuteAdminPage /></Wajib>} />
         <Route path="toko" element={<Wajib menu="ops.toko"><TokoFakturPage /></Wajib>} />
         <Route path="penagihan" element={<Wajib menu="ops.collection"><PenagihanPage /></Wajib>} />
-        <Route path="po" element={<Wajib menu="ops.po"><POPage /></Wajib>} />
+        <Route path="po" element={<Navigate to="/admin/po/gt" replace />} />
+        <Route path="po/gt" element={<Wajib menu="ops.po"><POPage key="GT" channel="GT" /></Wajib>} />
+        <Route path="po/mt" element={<Wajib menu="ops.po"><POPage key="MT" channel="MT" /></Wajib>} />
         <Route path="stok" element={<Wajib menu="ops.stok"><StokPage /></Wajib>} />
         <Route path="msl" element={<Wajib menu="ops.msl"><MslPage /></Wajib>} />
         <Route path="target" element={<Wajib menu="ops.target"><TargetPage /></Wajib>} />

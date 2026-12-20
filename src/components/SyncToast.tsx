@@ -14,6 +14,8 @@ const NAMA: Record<TipeData, string> = {
   price: 'Price list',
   avgorder: 'Avg order MT',
   target: 'Target sales MT',
+  targetgt: 'Target sales GT',
+  targettoko: 'Target toko MT',
 };
 
 /** Toast saat data master berubah karena upload admin (sinkron dari server). */

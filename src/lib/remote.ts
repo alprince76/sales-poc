@@ -25,7 +25,7 @@ export function laporkan401(status: number) {
 
 const BASE = ((import.meta.env?.VITE_API_BASE as string | undefined) ?? '/api/data').replace(/\/+$/, '');
 
-async function bacaJson<T>(res: Response): Promise<T> {
+export async function bacaJson<T>(res: Response): Promise<T> {
   const ct = res.headers.get('content-type') ?? '';
   // Tanpa function (vite dev / static) → SPA fallback mengembalikan index.html.
   // Bukan JSON: SPA fallback (200 → server data tidak ada) atau halaman error proxy (413/502/504 → simpan statusnya).
@@ -92,7 +92,7 @@ export function ambilData<T = unknown>(tipe: TipeData, fetcher: typeof fetch = f
   });
 }
 
-async function gzip(text: string): Promise<Blob | null> {
+export async function gzip(text: string): Promise<Blob | null> {
   if (typeof CompressionStream === 'undefined') return null;
   try {
     const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));

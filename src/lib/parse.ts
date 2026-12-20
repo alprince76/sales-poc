@@ -4,13 +4,13 @@
  */
 import * as XLSX from 'xlsx';
 import { normalizeBulan, normalizeDate } from './dates';
-import { kunciTarget } from './target';
+import { kunciTarget, kunciTargetGT, kunciTargetToko } from './target';
 import { indeksHari, NAMA_HARI_PJP, SIKLUS_MINGGU } from './pjp';
 import { normKode } from './billing';
-import type { AvgOrder, TargetSales, DataSet, Faktur, HistoriSales, Kunjungan, MasterToko, MslListing, OrderRule, PriceList, Produk } from './types';
+import type { AvgOrder, TargetGT, TargetSales, TargetToko, DataSet, Faktur, HistoriSales, Kunjungan, MasterToko, MslListing, OrderRule, PriceList, Produk } from './types';
 
 export type TipeData = keyof DataSet;
-export const SEMUA_TIPE: TipeData[] = ['master', 'rovi', 'pjp', 'produk', 'rules', 'histori', 'msl', 'price', 'avgorder', 'target'];
+export const SEMUA_TIPE: TipeData[] = ['master', 'rovi', 'pjp', 'produk', 'rules', 'histori', 'msl', 'price', 'avgorder', 'target', 'targetgt', 'targettoko'];
 
 type JenisKolom = 'string' | 'date' | 'int' | 'bool' | 'bulan';
 interface Kolom {
@@ -133,6 +133,25 @@ export const SKEMA: Record<TipeData, { sheet: string; kolom: Kolom[] }> = {
     sheet: 'Target_Sales_MT',
     kolom: [
       { nama: 'customer_group', jenis: 'string', wajib: true, alias: ['cust_group', 'group_outlet', 'outlet_group', 'group'] },
+      { nama: 'kode_sku', jenis: 'string', wajib: true, alias: ['sku', 'kode_material', 'material'] },
+      { nama: 'periode', jenis: 'bulan', wajib: true, alias: ['bulan', 'month', 'period'] },
+      { nama: 'target_sales', jenis: 'int', wajib: true, alias: ['target', 'target_rp', 'nilai_target', 'sales_target'] },
+    ],
+  },
+  targetgt: {
+    sheet: 'Target_Sales_GT',
+    kolom: [
+      { nama: 'kode_salesman', jenis: 'string', wajib: true, alias: ['kode_sales', 'kd_salesman', 'salesman_code', 'kode_sr'] },
+      { nama: 'divisi', jenis: 'string', wajib: true, alias: ['principal', 'principle', 'div'] },
+      { nama: 'periode', jenis: 'bulan', wajib: true, alias: ['bulan', 'month', 'period'] },
+      { nama: 'target_sales', jenis: 'int', wajib: true, alias: ['target', 'target_rp', 'nilai_target', 'sales_target'] },
+    ],
+  },
+  targettoko: {
+    sheet: 'Target_Toko_MT',
+    kolom: [
+      { nama: 'kode_toko', jenis: 'string', wajib: true, alias: ['kode_store', 'store_code', 'outlet', 'kode_outlet', 'cust_code', 'customer'] },
+      { nama: 'nama_toko', jenis: 'string', wajib: false, alias: ['nama_store', 'store_name', 'store', 'nama_outlet', 'cust_name', 'outlet_name'] },
       { nama: 'kode_sku', jenis: 'string', wajib: true, alias: ['sku', 'kode_material', 'material'] },
       { nama: 'periode', jenis: 'bulan', wajib: true, alias: ['bulan', 'month', 'period'] },
       { nama: 'target_sales', jenis: 'int', wajib: true, alias: ['target', 'target_rp', 'nilai_target', 'sales_target'] },
@@ -459,6 +478,16 @@ function parseRows<T>(tipe: TipeData, header: unknown[], rows: Rows, peta?: Peta
       if (seenFaktur.has(key)) alasan.push(`SKU ${obj.kode_sku} untuk group ${obj.customer_group} periode ${obj.periode} sudah ada di baris sebelumnya`);
       seenFaktur.add(key);
     }
+    if (tipe === 'targetgt' && !alasan.length) {
+      const key = kunciTargetGT(obj.kode_salesman as string, obj.divisi as string, obj.periode as string);
+      if (seenFaktur.has(key)) alasan.push(`Principal ${obj.divisi} untuk salesman ${obj.kode_salesman} periode ${obj.periode} sudah ada di baris sebelumnya`);
+      seenFaktur.add(key);
+    }
+    if (tipe === 'targettoko' && !alasan.length) {
+      const key = kunciTargetToko(obj.kode_toko as string, obj.kode_sku as string, obj.periode as string);
+      if (seenFaktur.has(key)) alasan.push(`SKU ${obj.kode_sku} untuk toko ${obj.kode_toko} periode ${obj.periode} sudah ada di baris sebelumnya`);
+      seenFaktur.add(key);
+    }
     if ((tipe === 'produk' || tipe === 'rules') && !alasan.length) {
       const sku = obj.kode_sku as string;
       if (seenFaktur.has(sku)) alasan.push(`Kode SKU ${sku} sudah ada di baris sebelumnya`);
@@ -486,6 +515,8 @@ export function parseSheet(tipe: 'histori', ws: XLSX.WorkSheet): HasilParse<Hist
 export function parseSheet(tipe: 'msl', ws: XLSX.WorkSheet): HasilParse<MslListing>;
 export function parseSheet(tipe: 'avgorder', ws: XLSX.WorkSheet): HasilParse<AvgOrder>;
 export function parseSheet(tipe: 'target', ws: XLSX.WorkSheet): HasilParse<TargetSales>;
+export function parseSheet(tipe: 'targetgt', ws: XLSX.WorkSheet): HasilParse<TargetGT>;
+export function parseSheet(tipe: 'targettoko', ws: XLSX.WorkSheet): HasilParse<TargetToko>;
 export function parseSheet(tipe: 'price', ws: XLSX.WorkSheet): HasilParse<PriceList>;
 export function parseSheet(tipe: TipeData, ws: XLSX.WorkSheet, peta?: PetaKolom): HasilParse<unknown>;
 export function parseSheet(tipe: TipeData, ws: XLSX.WorkSheet, peta?: PetaKolom): HasilParse<unknown> {
@@ -648,5 +679,7 @@ export function bacaDataSet(wb: XLSX.WorkBook) {
     price: opt('price', (ws) => parseSheet('price', ws)),
     avgorder: opt('avgorder', (ws) => parseSheet('avgorder', ws)),
     target: opt('target', (ws) => parseSheet('target', ws)),
+    targetgt: opt('targetgt', (ws) => parseSheet('targetgt', ws)),
+    targettoko: opt('targettoko', (ws) => parseSheet('targettoko', ws)),
   };
 }

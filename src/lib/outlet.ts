@@ -39,3 +39,24 @@ export function lastOrder(
   for (const t of perTanggal.keys()) if (!last || t > last) last = t;
   return last ? { tanggal: last, nilai: perTanggal.get(last)! } : null;
 }
+
+export type TipeMT = 'MTI' | 'MTKA' | 'LAIN';
+export const LABEL_TIPE_MT: Record<TipeMT, string> = { MTI: 'MTI', MTKA: 'MTKA', LAIN: 'Belum diisi' };
+
+/** Tipe outlet MT dari kolom tipe_outlet ("mt-ka", "MT KA" → MTKA). Isi lain (mis. Minimarket) = LAIN. */
+export function tipeMT(tipeOutlet: string | null | undefined): TipeMT {
+  const t = String(tipeOutlet ?? '').toUpperCase().replace(/[^A-Z]/g, '');
+  return t === 'MTI' || t === 'MTKA' ? t : 'LAIN';
+}
+
+/** Tipe per toko MT. Toko bisa punya beberapa baris (satu per salesman): baris yang terisi MTI/MTKA dipakai. */
+export function indexTipeMT(master: readonly Pick<MasterToko, 'kode_toko' | 'channel' | 'tipe_outlet'>[]): Map<string, TipeMT> {
+  const out = new Map<string, TipeMT>();
+  for (const m of master) {
+    if (m.channel !== 'MT') continue;
+    const k = normKode(m.kode_toko);
+    const t = tipeMT(m.tipe_outlet);
+    if (t !== 'LAIN' || !out.has(k)) out.set(k, t);
+  }
+  return out;
+}

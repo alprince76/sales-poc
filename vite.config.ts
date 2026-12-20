@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { handle } from './netlify/lib/handler';
 import { pilihStore } from './netlify/lib/store';
+import { handleSs, pilihSsStore } from './netlify/lib/ss';
 import { handleAktivitas, pilihAktStore } from './netlify/lib/aktivitas';
 import { handleAuth, pilihAuthStore, sesiDari } from './netlify/lib/auth';
 
@@ -17,8 +18,9 @@ function apiData(env: Record<string, string | undefined>): Plugin {
   const mw = async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     const url = (req as IncomingMessage & { originalUrl?: string }).originalUrl ?? req.url ?? '';
     const akt = url.startsWith('/api/aktivitas');
+    const ss = /^\/api\/ss(\?|$)/.test(url);
     const auth = /^\/api\/(auth|pengguna|peran|audit)(\/|\?|$)/.test(url);
-    if (!url.startsWith('/api/data') && !akt && !auth) return next();
+    if (!url.startsWith('/api/data') && !akt && !auth && !ss) return next();
     try {
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
@@ -28,6 +30,8 @@ function apiData(env: Record<string, string | undefined>): Plugin {
       const authStore = await pilihAuthStore(env);
       const r = auth
         ? await handleAuth(request, authStore)
+        : ss
+          ? await handleSs(request, pilihSsStore(env), pilihStore(env), await sesiDari(request, authStore))
         : akt
           ? await handleAktivitas(request, pilihAktStore(env), await sesiDari(request, authStore))
           : await handle(request, pilihStore(env), await sesiDari(request, authStore));

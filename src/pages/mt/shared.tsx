@@ -91,18 +91,27 @@ export function AvgOrderInfo({ qty, p }: { qty: number | undefined; p: Pick<Prod
   );
 }
 
-/** Sisa Target Sales customer group toko ini di bulan D; berkurang oleh PO semua outlet se-group. */
+/** Sisa target bulan D: customer group (berkurang oleh PO semua outlet se-group) dan toko ini sendiri. */
 export function TargetInfo({ kodeToko, kodeSku, D }: { kodeToko: string; kodeSku: string; D: ISODate }) {
-  const { targetSales } = useData();
-  const t = targetSales.cari(kodeToko, kodeSku, bulanDari(D));
-  if (!t) return null;
+  const { targetSales, targetToko } = useData();
+  const group = targetSales.cari(kodeToko, kodeSku, bulanDari(D));
+  const toko = targetToko.cari(kodeToko, kodeSku, bulanDari(D));
+  return (
+    <>
+      {group && <BadgeTarget nama={`Target ${group.group}`} t={group} />}
+      {toko && <BadgeTarget nama="Target toko ini" t={toko} />}
+    </>
+  );
+}
+
+function BadgeTarget({ nama, t }: { nama: string; t: { target: number; realisasi: number; sisa: number } }) {
   const tercapai = t.sisa === 0;
   return (
     <div className="my-0.5">
       <span className={cn('inline-block rounded-lg px-2 py-0.5 text-[11px] font-semibold tabular', tercapai ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900')}>
         {tercapai
-          ? `Target ${t.group} tercapai: ${formatRupiah(t.realisasi)} dari ${formatRupiah(t.target)}`
-          : `Target ${t.group}: sisa ${formatRupiah(t.sisa)} dari ${formatRupiah(t.target)}`}
+          ? `${nama} tercapai: ${formatRupiah(t.realisasi)} dari ${formatRupiah(t.target)}`
+          : `${nama}: sisa ${formatRupiah(t.sisa)} dari ${formatRupiah(t.target)}`}
       </span>
     </div>
   );

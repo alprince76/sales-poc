@@ -15,9 +15,9 @@ const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-cont
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: HEADERS });
 const gagal = (status: number, pesan: string) => json(status, { ok: false, error: pesan });
 
-class BodyRusak extends Error {}
+export class BodyRusak extends Error {}
 
-async function bacaBody(req: Request): Promise<string> {
+export async function bacaBody(req: Request): Promise<string> {
   if (req.headers.get('x-body-encoding') !== 'gzip') return req.text();
   const buf = new Uint8Array(await req.arrayBuffer());
   try {

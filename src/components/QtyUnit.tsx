@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { SatuanInput } from '../lib/types';
-import { cn, NumberStepper } from './ui';
+import { cn, NumberStepper, useDrafAngka } from './ui';
 
 /** Toggle kecil CAR / PCS. */
 export function UnitToggle({ value, onChange, satuan = 'Pcs', label }: { value: SatuanInput; onChange: (u: SatuanInput) => void; satuan?: string; label: string }) {
@@ -72,48 +72,34 @@ export function QtyUnit({
 }
 
 /**
- * Qty ringkas untuk baris hasil pencarian SKU: belum dipesan → tombol "+", sudah → − qty +.
- * Nilai dalam satuan dasar (Pcs). Semua tombol mencegah blur supaya dropdown pencarian tetap terbuka.
+ * Qty ringkas untuk baris hasil pencarian SKU: − [ketik qty] +. Saat belum dipesan (0) tombol − disembunyikan.
+ * Nilai dalam satuan dasar (Pcs). Tombol mencegah blur supaya dropdown pencarian tetap terbuka.
  */
 export function QtyInline({ value, onChange, isi = 1, label }: { value: number; onChange: (n: number) => void; isi?: number; satuan?: string; label: string }) {
+  const draf = useDrafAngka(value, onChange);
   const tahan = (e: { preventDefault: () => void; stopPropagation: () => void }) => {
     e.preventDefault();
     e.stopPropagation();
   };
-  const tombol = 'flex h-8 w-8 items-center justify-center rounded-lg text-base font-bold leading-none';
-  if (value <= 0)
-    return (
-      <button
-        type="button"
-        aria-label={`Tambah ${label}`}
-        onMouseDown={tahan}
-        onClick={(e) => {
-          e.stopPropagation();
-          onChange(1);
-        }}
-        className={cn(tombol, 'shrink-0 bg-brand-50 text-brand-700 hover:bg-brand-100')}
-      >
-        +
-      </button>
-    );
+  const tombol = 'flex h-9 w-9 items-center justify-center rounded-lg text-base font-bold leading-none';
   return (
     <div className="flex shrink-0 flex-col items-end" onMouseDown={tahan} onClick={(e) => e.stopPropagation()}>
-      <div className="flex items-center rounded-lg border border-brand-200 bg-white">
-        <button type="button" aria-label={`Kurangi ${label}`} onClick={() => onChange(value - 1)} className={cn(tombol, 'text-slate-600 hover:bg-slate-100')}>
-          −
-        </button>
+      <div className={cn('flex items-center rounded-lg border bg-white focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/20', value > 0 ? 'border-brand-200' : 'border-slate-200')}>
+        {value > 0 && (
+          <button type="button" aria-label={`Kurangi ${label}`} onClick={() => draf.atur(value - 1)} className={cn(tombol, 'text-slate-600 hover:bg-slate-100')}>
+            −
+          </button>
+        )}
         <input
           aria-label={`Qty ${label}`}
           inputMode="numeric"
-          value={value}
+          placeholder="0"
+          {...draf.props}
+          value={draf.props.value === '0' ? '' : draf.props.value}
           onMouseDown={(e) => e.stopPropagation()}
-          onChange={(e) => {
-            const n = Number(e.target.value.replace(/\D/g, ''));
-            onChange(Number.isFinite(n) ? n : 0);
-          }}
-          className="h-8 w-10 border-x border-slate-100 text-center text-sm font-semibold tabular text-slate-900 focus:outline-none"
+          className="h-9 w-12 border-x border-slate-100 bg-transparent text-center text-base font-semibold tabular text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:outline-none sm:text-sm"
         />
-        <button type="button" aria-label={`Tambah ${label}`} onClick={() => onChange(value + 1)} className={cn(tombol, 'text-brand-700 hover:bg-brand-50')}>
+        <button type="button" aria-label={`Tambah ${label}`} onClick={() => draf.atur(value + 1)} className={cn(tombol, 'text-brand-700 hover:bg-brand-50')}>
           +
         </button>
       </div>

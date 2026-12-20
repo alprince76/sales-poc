@@ -94,7 +94,7 @@ describe('upload tipe lain: kunci yang sama dalam satu file dilaporkan', () => {
   });
 
   it('ringkasan Store menampilkan relasi toko-salesman bila lebih banyak dari jumlah toko', () => {
-    const data = { master: gabungUpsert('master', [], file, 'MT').rows, rovi: [], pjp: [], produk: [], rules: [], histori: [], msl: [], price: [], avgorder: [], target: [] };
+    const data = { master: gabungUpsert('master', [], file, 'MT').rows, rovi: [], pjp: [], produk: [], rules: [], histori: [], msl: [], price: [], avgorder: [], target: [], targetgt: [], targettoko: [] };
     const r = ringkasUpload('master', data, { rupiah: String, tanggal: String });
     expect(r.baris).toEqual([
       { label: 'Salesman', nilai: '4' },
