@@ -120,8 +120,8 @@ describe('target', () => {
 });
 
 describe('dashboard MT', () => {
-  it('tipe outlet: MTI / MTKA, variasi penulisan, selain itu belum diisi', () => {
-    expect(['MTI', 'mt-ka', 'MT KA', 'Minimarket', '', undefined].map(tipeMT)).toEqual(['MTI', 'MTKA', 'MTKA', 'LAIN', 'LAIN', 'LAIN']);
+  it('tipe outlet: MTI / MTKA / MTI-GT, variasi penulisan, selain itu belum diisi', () => {
+    expect(['MTI', 'mt-ka', 'MT KA', 'MTI-GT', 'mti gt', 'MTIGT', 'Minimarket', '', undefined].map(tipeMT)).toEqual(['MTI', 'MTKA', 'MTKA', 'MTIGT', 'MTIGT', 'MTIGT', 'LAIN', 'LAIN', 'LAIN']);
     const m = (tipe_outlet?: string, channel = 'MT') => ({ kode_toko: 'M1', channel, tipe_outlet });
     expect(indexTipeMT([m('MTI'), m('')]).get('M1')).toBe('MTI');
     expect(indexTipeMT([m('MTI', 'GT')]).size).toBe(0);

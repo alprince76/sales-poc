@@ -237,7 +237,7 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
   const q = cari.trim().toLowerCase();
   const tampil = rows.filter((x) => !q || x.nama_toko.toLowerCase().includes(q) || x.kode_toko.toLowerCase().includes(q));
   const adaLain = semua.performa.some((x) => x.tipe === 'LAIN');
-  const pilihan: TipeMT[] = adaLain ? ['MTI', 'MTKA', 'LAIN'] : ['MTI', 'MTKA'];
+  const pilihan: TipeMT[] = ['MTI', 'MTKA', 'MTIGT', ...(adaLain ? (['LAIN'] as const) : [])];
 
   const topSku = useMemo(() => {
     const m = new Map<string, { nama: string; principal: string; toko: number }>();
@@ -357,7 +357,7 @@ function Performance({ rows, pilihan, tipe, p }: { rows: BarisStoreMT[]; pilihan
     <Card className="mt-5 p-4">
       <h2 className="font-semibold text-slate-900">Performance per tipe outlet · {p.label}</h2>
       <p className="text-sm text-slate-500">Semua toko di Data Store MT (tidak hanya PJP).{p.mode === 'hari' && ' Target dihitung dari tanggal 1 sampai tanggal terpilih.'}</p>
-      <div className="mt-3 grid gap-3 md:grid-cols-3">
+      <div className={cn('mt-3 grid gap-3 md:grid-cols-2', pilihan.length > 3 ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}>
         {pilihan
           .filter((t) => !tipe || t === tipe)
           .map((t) => {
@@ -369,7 +369,7 @@ function Performance({ rows, pilihan, tipe, p }: { rows: BarisStoreMT[]; pilihan
                   <span className="text-xs text-slate-500">{x.toko} toko</span>
                 </div>
                 {x.toko === 0 ? (
-                  <p className="mt-2 text-sm text-slate-500">Belum ada toko. Isi kolom tipe_outlet dengan {t} di Data Store MT.</p>
+                  <p className="mt-2 text-sm text-slate-500">Belum ada toko. Isi kolom tipe_outlet dengan {LABEL_TIPE_MT[t]} di Data Store MT.</p>
                 ) : (
                   <dl className="mt-2 space-y-3">
                     <div>
