@@ -72,17 +72,19 @@ export function BayarBadge({ tipe, top }: { tipe?: string; top?: number }) {
 
 /** Info toko MT: Cust group + alamat (tanpa limit/TOP). */
 export function InfoOutletMT({ kodeToko }: { kodeToko: string }) {
-  const { masterIdx } = useData();
+  const { masterIdx, targetSales } = useData();
   const m = masterIdx.get(kodeToko);
   if (!m) return null;
   const alamat = alamatLengkap(m);
+  // Group yang sama dengan yang dipakai mencari target.
+  const group = targetSales.group(kodeToko) ?? m.cust_group;
   return (
     <div className="space-y-1.5">
       {alamat && <p className="text-sm text-slate-600">{alamat}</p>}
-      {m.cust_group && (
+      {group && (
         <div className="flex flex-wrap gap-1.5">
           <Badge tone="violet" dot={false}>
-            <span className="font-semibold">{m.cust_group}</span>
+            <span className="font-semibold">{group}</span>
           </Badge>
         </div>
       )}

@@ -1,6 +1,6 @@
 /**
  * Secondary Sales (SDR37) hasil upload admin, dipakai dashboard GT/MT (SS).
- * Sengaja terpisah dari tabel `dataset`: isi dataset diunduh semua HP sales, SS hanya dibaca dashboard per bulan.
+ * Sengaja terpisah dari tabel `dataset`: isi dataset diunduh semua HP sales, SS hanya dibaca dashboard dan Aktivitas sales, per bulan.
  *
  *   GET  /api/ss?channel=GT|MT&bulan=YYYY-MM   baris ringkas [tanggal, kode_toko, kode_sku, qty, nilai]
  *   POST /api/ss  { channel, ganti, items }    simpan (kunci sama = timpa). ganti: hapus dulu semua data bulan yang ada di file.
@@ -115,7 +115,7 @@ export async function handleSs(req: Request, store: SsStore | null, data: Store 
     const channel = q.get('channel');
     const bulan = q.get('bulan') ?? '';
     if (!channelValid(channel) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(bulan)) return gagal(400, 'Parameter channel (GT/MT) atau bulan (YYYY-MM) tidak valid');
-    const t = tolak(sesi, channel === 'GT' ? 'dashboard.gt' : 'dashboard.mt', 'lihat');
+    const t = tolak(sesi, channel === 'GT' ? ['dashboard.gt', 'app.gt'] : ['dashboard.mt', 'app.mt'], 'lihat');
     if (t) return t;
     const rows = await store.ambil(channel, bulan);
     if (!sesi.lingkup) return json(200, { ok: true, data: rows });

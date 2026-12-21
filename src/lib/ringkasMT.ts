@@ -58,3 +58,83 @@ export function ringkasTipe(rows: readonly BarisStoreMT[]): RingkasTipe {
   const aktif = listed - rows.reduce((a, r) => a + r.warning, 0);
   return { toko: rows.length, listed, aktif, persen: listed ? Math.round((aktif / listed) * 100) : null, target: jumlahTarget(rows.map((r) => r.target)) };
 }
+
+// ───────────────────────── Achievement toko (Aktivitas sales MT) ─────────────────────────
+
+export interface SkuAchievement {
+  kode_sku: string;
+  nilai: number;
+  /** null = SKU tanpa target di toko ini. */
+  target: number | null;
+}
+
+export interface PrincipalAchievement {
+  principal: string;
+  /** Semua nilai SS principal ini = jumlah `sku`. */
+  nilai: number;
+  /** Hanya SKU bertarget. */
+  capaian: TotalTarget;
+  sku: SkuAchievement[];
+}
+
+export interface TokoAchievement {
+  kode_toko: string;
+  nama_toko: string;
+  /** Pencapaian hanya dari SKU bertarget. */
+  ro: TotalTarget;
+  ss: TotalTarget;
+  /** Semua nilai SS toko, termasuk SKU tanpa target. */
+  nilaiSs: number;
+  principal: PrincipalAchievement[];
+}
+
+export interface MasukanAchievement {
+  toko: Iterable<string>;
+  nama: (kode: string) => string;
+  /** Laporan target per toko + SKU bulan ini, realisasi dari PO. */
+  targetRo: readonly PencapaianToko[];
+  /** SS bulan ini per toko + SKU (sudah boleh berisi toko lain / beberapa tanggal). */
+  ss: readonly { kode_toko: string; kode_sku: string; nilai: number }[];
+  divisi: (kodeSku: string) => string;
+}
+
+/** Achievement per toko (gabungan semua salesman toko itu), dirinci per principal → SKU dari data SS. */
+export function achievementToko(x: MasukanAchievement): TokoAchievement[] {
+  const kel = new Map<string, { target: PencapaianToko[]; ss: Map<string, number> }>();
+  for (const k of x.toko) kel.set(k, { target: [], ss: new Map() });
+  for (const t of x.targetRo) kel.get(t.kode_toko)?.target.push(t);
+  for (const r of x.ss) {
+    const ss = kel.get(r.kode_toko)?.ss;
+    ss?.set(r.kode_sku, (ss.get(r.kode_sku) ?? 0) + r.nilai);
+  }
+  return [...kel]
+    .map(([kode_toko, { target, ss }]) => {
+      const targetSku = new Map(target.map((t) => [t.kode_sku, t.target]));
+      const principal = new Map<string, SkuAchievement[]>();
+      for (const kode_sku of new Set([...targetSku.keys(), ...ss.keys()])) {
+        const d = x.divisi(kode_sku);
+        const s = { kode_sku, nilai: ss.get(kode_sku) ?? 0, target: targetSku.get(kode_sku) ?? null };
+        const l = principal.get(d);
+        if (l) l.push(s);
+        else principal.set(d, [s]);
+      }
+      const capaian = (sku: readonly SkuAchievement[]) => jumlahTarget(sku.filter((s) => s.target !== null).map((s) => ({ target: s.target!, realisasi: s.nilai })));
+      const semua = [...principal.values()].flat();
+      return {
+        kode_toko,
+        nama_toko: x.nama(kode_toko),
+        ro: jumlahTarget(target),
+        ss: capaian(semua),
+        nilaiSs: semua.reduce((a, s) => a + s.nilai, 0),
+        principal: [...principal]
+          .map(([nama, sku]) => ({
+            principal: nama,
+            nilai: sku.reduce((a, s) => a + s.nilai, 0),
+            capaian: capaian(sku),
+            sku: sku.sort((a, b) => b.nilai - a.nilai || (b.target ?? 0) - (a.target ?? 0) || a.kode_sku.localeCompare(b.kode_sku)),
+          }))
+          .sort((a, b) => b.nilai - a.nilai || b.capaian.target - a.capaian.target || a.principal.localeCompare(b.principal)),
+      };
+    })
+    .sort((a, b) => b.ss.target - a.ss.target || b.nilaiSs - a.nilaiSs || a.nama_toko.localeCompare(b.nama_toko));
+}

@@ -4,25 +4,54 @@ import type { ISODate } from './dates';
 import { itemMemenuhiMoq, kunciEc, type ProdukLengkap } from './order';
 import type { Aktivitas, CekStok, HistoriSales, Kunjungan, PurchaseOrder, StokKompetitor } from './types';
 
-export interface OrderLama {
-  tanggal: ISODate;
-  nilai: number;
+/** Satu SKU di Historical Order. `nilai` null = SKU tidak punya harga di Master SKU / Price List. */
+export interface SkuOrderLama {
+  kode_sku: string;
+  nama_sku: string;
+  satuan: string;
+  qty: number;
+  nilai: number | null;
 }
 
-/** kode toko → nilai order per tanggal (histori qty × harga + PO aplikasi). Sekali hitung untuk semua toko. */
-export type IndexRiwayat = Map<string, Map<ISODate, number>>;
+export interface PrincipalOrderLama {
+  principal: string;
+  /** Jumlah nilai SKU yang punya harga. */
+  nilai: number;
+  sku: SkuOrderLama[];
+}
 
-export function indexRiwayat(histori: readonly HistoriSales[], po: readonly PurchaseOrder[], produk: ReadonlyMap<string, Pick<ProdukLengkap, 'harga'>>): IndexRiwayat {
+type ProdukRiwayat = Pick<ProdukLengkap, 'harga' | 'nama_sku' | 'divisi' | 'satuan'>;
+
+/** kode toko → kode SKU → total qty di data Historical Order yang di-upload. Sekali hitung untuk semua toko. */
+export type IndexRiwayat = Map<string, Map<string, number>>;
+
+/** Semua SKU yang pernah masuk ke toko. PO aplikasi tidak ikut: sudah tampil di kolom Value PO dan bisa ganda dengan file. */
+export function indexRiwayat(histori: readonly HistoriSales[]): IndexRiwayat {
   const idx: IndexRiwayat = new Map();
-  const add = (toko: string, t: ISODate, v: number) => {
-    const k = normKode(toko);
-    let m = idx.get(k);
-    if (!m) idx.set(k, (m = new Map()));
-    m.set(t, (m.get(t) ?? 0) + v);
-  };
-  for (const h of histori) add(h.kode_toko, h.tanggal_po, h.qty * (produk.get(normKode(h.kode_sku))?.harga ?? 0));
-  for (const p of po) add(p.kode_toko, p.tanggal, p.total);
+  for (const h of histori) {
+    const toko = normKode(h.kode_toko);
+    const sku = normKode(h.kode_sku);
+    let m = idx.get(toko);
+    if (!m) idx.set(toko, (m = new Map()));
+    m.set(sku, (m.get(sku) ?? 0) + h.qty);
+  }
   return idx;
+}
+
+/** Histori satu toko per principal → SKU, value = qty × harga sekarang. Nilai terbesar di atas. */
+function riwayatPrincipal(histori: ReadonlyMap<string, number> | undefined, produk: ReadonlyMap<string, ProdukRiwayat>): PrincipalOrderLama[] {
+  const kel = new Map<string, PrincipalOrderLama>();
+  for (const [kode_sku, qty] of histori ?? []) {
+    const p = produk.get(kode_sku);
+    const principal = p?.divisi ?? 'Tanpa principal';
+    const nilai = p?.harga ? qty * p.harga : null;
+    const k = kel.get(principal) ?? { principal, nilai: 0, sku: [] };
+    k.nilai += nilai ?? 0;
+    k.sku.push({ kode_sku, nama_sku: p?.nama_sku ?? kode_sku, satuan: p?.satuan ?? 'Pcs', qty, nilai });
+    kel.set(principal, k);
+  }
+  for (const k of kel.values()) k.sku.sort((a, b) => (b.nilai ?? -1) - (a.nilai ?? -1) || a.nama_sku.localeCompare(b.nama_sku));
+  return [...kel.values()].sort((a, b) => b.nilai - a.nilai || a.principal.localeCompare(b.principal));
 }
 
 export interface BarisToko {
@@ -38,8 +67,8 @@ export interface BarisToko {
   /** SKU yang qty-nya memenuhi MOQ. */
   item: number;
   nilai: number;
-  /** 3 order terakhir sebelum periode. */
-  riwayat: OrderLama[];
+  /** Semua SKU di data Historical Order toko ini, per principal. Tidak bergantung periode. */
+  riwayat: PrincipalOrderLama[];
   /** Produk kompetitor dari cek stok terakhir (s.d. akhir periode). */
   kompetitor: StokKompetitor[];
   tanggalKompetitor: ISODate | null;
@@ -51,7 +80,7 @@ export interface MasukanRincian {
   periode: string;
   pjp: readonly Kunjungan[];
   aktivitas: Pick<Aktivitas, 'po' | 'kunjungan' | 'penagihan' | 'stok'>;
-  produk: ReadonlyMap<string, Pick<ProdukLengkap, 'moq' | 'punyaMoq'>>;
+  produk: ReadonlyMap<string, Pick<ProdukLengkap, 'moq' | 'punyaMoq'> & ProdukRiwayat>;
   channelToko: (kode: string) => 'GT' | 'MT';
   namaToko: (kode: string) => string;
   riwayat: IndexRiwayat;
@@ -97,11 +126,7 @@ export function rincianToko(x: MasukanRincian): BarisToko[] {
       b.kompetitor = s.kompetitor;
       b.tanggalKompetitor = s.tanggal;
     }
-    b.riwayat = [...(x.riwayat.get(b.kode_toko) ?? [])]
-      .filter(([t]) => t < x.periode)
-      .sort(([a], [c]) => c.localeCompare(a))
-      .slice(0, 3)
-      .map(([tanggal, nilai]) => ({ tanggal, nilai }));
+    b.riwayat = riwayatPrincipal(x.riwayat.get(b.kode_toko), x.produk);
   }
   return [...toko.values()].sort((a, b) => b.nilai - a.nilai || b.ec - a.ec || a.nama_toko.localeCompare(b.nama_toko));
 }

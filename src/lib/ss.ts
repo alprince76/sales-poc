@@ -1,5 +1,6 @@
 /** Klien API Secondary Sales (/api/ss) + hitungan dashboard SS. */
 import { normKode } from './billing';
+import { itemMemenuhiMoq, kunciEc, type ProdukLengkap } from './order';
 import type { NilaiGT } from './target';
 import type { RealisasiRow, SsRow } from './types';
 import { bacaJson, gzip, RemoteError, TAK_TERJANGKAU, ulangiSementara } from './remote';
@@ -42,10 +43,17 @@ export async function simpanSs(channel: ChannelSs, items: SsRow[], ganti: boolea
 export const realisasiSs = (rows: readonly SsRow[]): RealisasiRow[] => rows.map((r) => ({ kode_toko: r.kode_toko, kode_sku: r.kode_sku, bulan: r.tanggal.slice(0, 7), nilai: r.nilai }));
 
 export const TANPA_SALES = '';
+export const TANPA_PRINCIPAL = 'Tanpa principal';
+
+/** EC = 1 per toko per tanggal dengan penjualan; ITEM = baris SKU yang memenuhi MOQ. Baris retur (qty ≤ 0) tidak dihitung. */
+export function ringkasSs(rows: readonly SsRow[], produk: ReadonlyMap<string, Pick<ProdukLengkap, 'moq' | 'punyaMoq'>>, channel: ChannelSs): { ec: number; item: number } {
+  const jual = rows.filter((r) => r.qty > 0);
+  return { ec: kunciEc(jual).size, item: jual.filter((r) => itemMemenuhiMoq(r, produk, channel)).length };
+}
 
 /** SS GT → nilai per salesman + principal. Salesman = pemegang toko di Master Toko. */
 export function nilaiGTdariSs(rows: readonly SsRow[], salesToko: (kodeToko: string) => string | undefined, divisiSku: (kodeSku: string) => string | undefined): NilaiGT[] {
-  return rows.map((r) => ({ kode_salesman: normKode(salesToko(r.kode_toko) ?? TANPA_SALES), divisi: divisiSku(r.kode_sku) ?? 'Tanpa principal', nilai: r.nilai }));
+  return rows.map((r) => ({ kode_salesman: normKode(salesToko(r.kode_toko) ?? TANPA_SALES), divisi: divisiSku(r.kode_sku) ?? TANPA_PRINCIPAL, kode_sku: r.kode_sku, nilai: r.nilai }));
 }
 
 export interface SsToko {

@@ -3,6 +3,8 @@ import { useIzin } from '../../auth';
 import { UploadPoSheet } from '../../components/UploadPoSheet';
 import { useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ActionBar } from '../../components/ActionBar';
+import { StokStep } from '../../components/StokStep';
 import { InfoOutletMT } from '../../components/DetailTokoView';
 import { SkuPicker } from '../../components/SkuPicker';
 import { Badge, Button, Card, Chips, cn, EmptyState, ProgressBar, SectionTitle, useToast } from '../../components/ui';
@@ -18,13 +20,14 @@ import { BelumTerkirim } from '../sales/SalesLayout';
 const TANPA_MOQ = { moq: 1 };
 import { newId, useData } from '../../state';
 import { useSalesSession } from '../sales/session';
-import { ActionBar, InfoHistori, KonfirmasiPO } from '../sales/VisitPage';
-import { AvgOrderInfo, SkuRow, TargetInfo, useMslToko } from './shared';
+import { InfoHistori, KonfirmasiPO } from '../sales/VisitPage';
+import { AvgOrderInfo, GroupTanpaTarget, SkuRow, TargetInfo, useMslToko } from './shared';
 
-type Step = 'po' | 'msl' | 'summary';
+type Step = 'stok' | 'po' | 'msl' | 'summary';
 const STEPS: { id: Step; label: string }[] = [
+  { id: 'stok', label: 'Input Stok' },
   { id: 'po', label: 'Input PO' },
-  { id: 'msl', label: 'Cek SKU Listed' },
+  { id: 'msl', label: 'SKU Listed' },
   { id: 'summary', label: 'Summary' },
 ];
 
@@ -49,11 +52,11 @@ function usePOToko(kodeToko: string) {
 
 export function MtTokoPage() {
   const kodeToko = useKodeToko();
-  const { D } = useSalesSession();
+  const { D, kode: sales } = useSalesSession();
   const { masterIdx } = useData();
   const nav = useNavigate();
   const [sp, setSp] = useSearchParams();
-  const step = (['po', 'msl', 'summary'].includes(sp.get('step') ?? '') ? sp.get('step') : 'po') as Step;
+  const step = STEPS.find((s) => s.id === sp.get('step'))?.id ?? 'stok';
   const go = (s: Step) => {
     setSp({ step: s }, { replace: true });
     window.scrollTo({ top: 0 });
@@ -87,7 +90,7 @@ export function MtTokoPage() {
             {v.items.length > 0 && <Badge tone="brand">{v.items.length} SKU</Badge>}
           </div>
           <BelumTerkirim inline />
-          <ol className="mt-2 grid grid-cols-3 gap-1">
+          <ol className="mt-2 grid grid-cols-4 gap-1">
             {STEPS.map((s, i) => {
               const idx = STEPS.findIndex((x) => x.id === step);
               const done = i < idx;
@@ -117,6 +120,12 @@ export function MtTokoPage() {
       </header>
 
       <main className="mx-auto max-w-md space-y-3 px-4 py-4">
+        {step === 'stok' && (
+          <>
+            <InfoOutletMT kodeToko={kodeToko} />
+            <StokStep key={`${sales}|${D}|${kodeToko}`} kodeToko={kodeToko} sales={sales} D={D} channel="MT" onSelesai={() => go('po')} />
+          </>
+        )}
         {step === 'po' && <InputPOStep kodeToko={kodeToko} onNext={() => go('msl')} />}
         {step === 'msl' && <CekMslStep kodeToko={kodeToko} onNext={() => go('summary')} />}
         {step === 'summary' && <SummaryStep kodeToko={kodeToko} onGo={go} />}
@@ -140,7 +149,7 @@ function TotalBar({ kodeToko, label, onClick, disabled }: { kodeToko: string; la
   );
 }
 
-// ───────────────────────── 1. Input PO ─────────────────────────
+// ───────────────────────── 2. Input PO ─────────────────────────
 
 function InputPOStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => void }) {
   const { D } = useSalesSession();
@@ -164,6 +173,7 @@ function InputPOStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => voi
   return (
     <>
       <InfoOutletMT kodeToko={kodeToko} />
+      <GroupTanpaTarget kodeToko={kodeToko} D={D} />
       {bolehPO && (
         <div className="flex justify-end">
           <button
@@ -243,7 +253,7 @@ function InputPOStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => voi
   );
 }
 
-// ───────────────────────── 2. Cek MSL ─────────────────────────
+// ───────────────────────── 3. Cek MSL ─────────────────────────
 
 function CekMslStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => void }) {
   const { D, kode: sales } = useSalesSession();
@@ -351,7 +361,7 @@ function CekMslStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => void
   );
 }
 
-// ───────────────────────── 3. Summary & Submit ─────────────────────────
+// ───────────────────────── 4. Summary & Submit ─────────────────────────
 
 function SummaryStep({ kodeToko, onGo }: { kodeToko: string; onGo: (s: Step) => void }) {
   const { D, kode: sales } = useSalesSession();

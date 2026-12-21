@@ -5,7 +5,7 @@ Satu repo, tiga aplikasi (beda route, berbagi data master, modul PO, UI kit, dan
 | Aplikasi | Route | Untuk |
 |---|---|---|
 | **Sales GT** | `/sales` | SR General Trade: rute PJP → **Collection → Cek Stok → PO → Selesai** |
-| **Sales MT** | `/mt` | SR Modern Trade: **Input PO → Cek MSL** (warning SKU listed yang belum ditransaksikan > 30 hari, memperhitungkan PO yang sedang dibuat) **→ Summary & Submit PO** |
+| **Sales MT** | `/mt` | SR Modern Trade: **Input Stok → Input PO → Cek MSL** (warning SKU listed yang belum ditransaksikan > 30 hari, memperhitungkan PO yang sedang dibuat) **→ Summary & Submit PO** |
 | **Web Admin** | `/admin` | Supervisor GT & MT (filter channel) |
 
 `/` = halaman pilih aplikasi. Channel ditentukan kolom `channel` (GT/MT) di Master Outlet.
@@ -30,7 +30,7 @@ Buka URL yang muncul (biasanya http://localhost:5173):
 | `/sales` | SR (mobile-first, 360px) | Bottom nav: **Rute** · **Tagihan** · **Toko** · **Aktivitas** |
 | `/sales/kunjungan/:kode_toko` | SR | Stepper kunjungan Collection → Stok → PO → Selesai |
 | `/mt` | SR MT (mobile) | Bottom nav: **Rute** · **Toko** · **Order** · **Aktivitas** |
-| `/mt/toko/:kode?step=po\|msl\|summary` | SR MT | Stepper: Input PO (cari SKU) → Cek MSL (grid principal + SKU warning) → Summary (MSL sebelum→sesudah) & Submit PO |
+| `/mt/toko/:kode?step=stok\|po\|msl\|summary` | SR MT | Stepper: Input Stok (bisa dilewati) → Input PO (cari SKU) → Cek MSL (grid principal + SKU warning) → Summary (MSL sebelum→sesudah) & Submit PO |
 | `/admin` | Admin / supervisor (responsive) | Dashboard · Rute Salesman · Toko & Faktur · Penagihan · Purchase Order GT (`/admin/po/gt`) & MT (`/admin/po/mt`) · Cek Stok · **MSL Compliance (MT)** · Data & Upload |
 
 Saat pertama dibuka, data dimuat dari `public/Dummy_ROVI_PJP.xlsx`. Tanggal default **9 Nov 2026** (Senin, PJP Minggu 2). PJP GT berisi siklus 4 minggu, 2–29 Nov 2026. Contoh rute paling lengkap: **Yudha (000033)** pada 9 Nov, dengan 10 toko perlu ditagih dari DI AWAL asli.
@@ -55,10 +55,10 @@ npm run build     # typecheck + build produksi ke dist/
 
 ## Alur demo MT (±1 menit)
 1. `/mt`: SR **Rina (SLSM01)**, Senin 9 Nov: kartu toko menampilkan "Ada N SKU Belum Transaksi".
-2. Buka toko (info: Cust group + alamat) → **1. Input PO**: cari SKU by **kode atau nama** → atur qty CAR/PCS (MT tanpa MOQ & tanpa limit kredit; harga dari Price List MT).
-3. **2. Cek MSL**: pilih **principal**; SKU listed yang belum transaksi > 30 hari dipin teratas. SKU yang sudah ada di PO
+2. Buka toko (info: Cust group + alamat) → **1. Input Stok** (display & backroom, kompetitor; bisa dilewati) → **2. Input PO**: cari SKU by **kode atau nama** → atur qty CAR/PCS (MT tanpa MOQ & tanpa limit kredit; harga dari Price List MT).
+3. **3. Cek MSL**: pilih **principal**; SKU listed yang belum transaksi > 30 hari dipin teratas. SKU yang sudah ada di PO
    berubah jadi "Masuk PO · warning teratasi". Tekan **+ PO** untuk menambah SKU warning.
-4. **3. Summary**: MSL aktif sebelum → sesudah PO, SKU yang masih belum transaksi, rincian PO → **Submit PO · Rp …**.
+4. **4. Summary**: MSL aktif sebelum → sesudah PO, SKU yang masih belum transaksi, rincian PO → **Submit PO · Rp …**.
 5. Rute & admin `/admin/msl` langsung ter-update (warning dinamis).
 
 ## Catatan tampilan (feedback user)
@@ -108,6 +108,8 @@ Upload admin di **Data & Upload** disimpan ke server dan otomatis dipakai aplika
 - **Secondary Sales (SDR37):** `/api/ss` dan tabel `secondary_sales` (dibuat otomatis), terpisah dari `dataset` supaya tidak ikut terunduh ke HP sales. Upload lewat Dashboard GT/MT → **SS** → **Upload SS**; tanggal + toko + SKU yang sama ditimpa.
 - **Target:** jenis data `targetgt` (salesman + principal + bulan) dan `targettoko` (toko MT + SKU + bulan), selain `target` (customer group MT). Diisi lewat Master Data atau Data & Upload.
 - **EC:** 1 per toko per tanggal bila ada PO. **Call:** kunjungan yang diklik Selesai Kunjungan; Non Route tampil di kartu terpisah (harian) dan menambah call serta plan (bulanan).
+- **EC/HK:** EC sejak tanggal 1 ÷ hari kerja berjalan. HK = semua hari kecuali Minggu dan libur nasional (Sabtu dan cuti bersama dihitung). Daftar libur ada di `src/lib/hariKerja.ts` (2026–2027) dan perlu ditambah tiap tahun.
+- **SS:** EC = toko + tanggal dengan penjualan; retur tidak dihitung. Achievement MT = per toko (Target Toko MT), hanya SKU bertarget yang masuk persen.
 - **Kartu upload:**
   - Data Store GT
   - Data Store MT

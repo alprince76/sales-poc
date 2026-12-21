@@ -4,7 +4,7 @@ import { Card, cn, EmptyState, Input, ProgressBar, Segmented, Select, SummaryCar
 import { normKode } from '../../lib/billing';
 import { ekspor, type FormatEkspor } from '../../lib/csv';
 import { formatRupiah } from '../../lib/format';
-import { bulanDari, normGroup } from '../../lib/target';
+import { bulanDari, kunciGroup } from '../../lib/target';
 import { DEFAULT_DATE, useData } from '../../state';
 import { AdminPage, Table } from './AdminLayout';
 
@@ -33,9 +33,9 @@ export function TargetPage() {
         : targetToko.laporan(bulan).map((r) => ({ ...r, kode: r.kode_toko, pemilik: masterIdx.get(r.kode_toko)?.nama_toko || r.nama_toko || r.kode_toko })),
     [per, targetSales, targetToko, masterIdx, bulan],
   );
-  const groups = per === 'group' ? [...new Map(semua.map((r) => [normGroup(r.pemilik), r.pemilik]))] : [];
+  const groups = per === 'group' ? [...new Map(semua.map((r) => [kunciGroup(r.pemilik), r.pemilik]))] : [];
   const q = cari.trim().toLowerCase();
-  const rows = semua.filter((r) => (per === 'group' ? !group || normGroup(r.pemilik) === group : !q || r.pemilik.toLowerCase().includes(q) || r.kode.toLowerCase().includes(q)));
+  const rows = semua.filter((r) => (per === 'group' ? !group || kunciGroup(r.pemilik) === group : !q || r.pemilik.toLowerCase().includes(q) || r.kode.toLowerCase().includes(q)));
   const tot = rows.reduce((a, r) => ({ target: a.target + r.target, realisasi: a.realisasi + r.realisasi, sisa: a.sisa + r.sisa }), { target: 0, realisasi: 0, sisa: 0 });
   const tercapai = rows.filter((r) => r.sisa === 0).length;
 

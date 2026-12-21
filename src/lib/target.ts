@@ -9,12 +9,22 @@ import type { MasterToko, PurchaseOrder, RealisasiRow, TargetGT, TargetSales, Ta
 /** Nama group dicocokkan tanpa peduli huruf besar/kecil dan spasi ganda. */
 export const normGroup = (g: string | null | undefined) => String(g ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
 
+/** Singkatan nama group di file → nama lengkapnya. Hanya yang sudah dikonfirmasi; singkatan lain tidak ditebak. */
+const SINGKATAN_GROUP: Record<string, string> = { DKT: 'DAKOTA', CJRH: 'CIJERAH' };
+
+/** Kunci pencocokan customer group: "BORMA DKT" = "Borma Dakota". */
+export const kunciGroup = (g: string | null | undefined) =>
+  normGroup(g)
+    .split(' ')
+    .map((k) => SINGKATAN_GROUP[k] ?? k)
+    .join(' ');
+
 /** Nama principal: tanpa beda huruf besar/kecil, spasi ganda, dan awalan "CP " ("Pringles" = "CP PRINGLES"). */
 export const normDivisi = (d: string | null | undefined) => normGroup(d).replace(/^CP\s+/, '');
 
 export const bulanDari = (d: ISODate) => d.slice(0, 7);
 
-export const kunciTarget = (group: string, sku: string, bulan: string) => `${normGroup(group)}|${normKode(sku)}|${bulan}`;
+export const kunciTarget = (group: string, sku: string, bulan: string) => `${kunciGroup(group)}|${normKode(sku)}|${bulan}`;
 
 export const kunciTargetGT = (sales: string, divisi: string, bulan: string) => `${normKode(sales)}|${normDivisi(divisi)}|${bulan}`;
 export const kunciTargetToko = (toko: string, sku: string, bulan: string) => `${normKode(toko)}|${normKode(sku)}|${bulan}`;
@@ -54,17 +64,42 @@ export interface IndexTargetSales {
   /** null = toko bukan MT / tanpa customer group / tidak ada target untuk SKU di bulan itu. */
   cari: (kodeToko: string, kodeSku: string, bulan: string) => PencapaianTarget | null;
   laporan: (bulan: string) => PencapaianTarget[];
+  /** Nama customer group toko seperti tertulis di Store MT. */
+  group: (kodeToko: string) => string | null;
+  /** Group toko punya target (SKU apa pun) di bulan itu. */
+  adaTarget: (kodeToko: string, bulan: string) => boolean;
+  /** Bulan ini: group bertarget yang tidak punya toko, dan group toko yang tidak punya target. */
+  tidakCocok: (bulan: string) => { tanpaToko: string[]; tanpaTarget: string[] };
+}
+
+/** Customer group per toko MT. Baris toko dengan group berbeda-beda: yang terbanyak; seri = baris pertama. */
+export function groupPerToko(master: readonly MasterToko[]): Map<string, { kunci: string; nama: string }> {
+  const suara = new Map<string, Map<string, { nama: string; n: number }>>();
+  for (const m of master) {
+    const kunci = kunciGroup(m.cust_group);
+    if (m.channel !== 'MT' || !kunci) continue;
+    const toko = normKode(m.kode_toko);
+    let s = suara.get(toko);
+    if (!s) suara.set(toko, (s = new Map()));
+    const g = s.get(kunci);
+    if (g) g.n++;
+    else s.set(kunci, { nama: m.cust_group!.trim(), n: 1 });
+  }
+  return new Map([...suara].map(([toko, s]) => {
+    const [kunci, g] = [...s].reduce((a, b) => (b[1].n > a[1].n ? b : a));
+    return [toko, { kunci, nama: g.nama }];
+  }));
 }
 
 export function indexTargetSales(targets: readonly TargetSales[], master: readonly MasterToko[], realisasi: readonly RealisasiRow[]): IndexTargetSales {
-  const groupToko = new Map<string, string>();
-  for (const m of master) if (m.channel === 'MT' && normGroup(m.cust_group)) groupToko.set(normKode(m.kode_toko), normGroup(m.cust_group));
+  const groupToko = groupPerToko(master);
+  const bertarget = new Set(targets.map((t) => `${kunciGroup(t.customer_group)}|${t.periode}`));
 
   const total = new Map<string, number>();
   for (const r of realisasi) {
     const g = groupToko.get(normKode(r.kode_toko));
     if (!g) continue;
-    const k = kunciTarget(g, r.kode_sku, r.bulan);
+    const k = kunciTarget(g.kunci, r.kode_sku, r.bulan);
     total.set(k, (total.get(k) ?? 0) + r.nilai);
   }
 
@@ -83,7 +118,7 @@ export function indexTargetSales(targets: readonly TargetSales[], master: readon
     cari(kodeToko, kodeSku, bulan) {
       const g = groupToko.get(normKode(kodeToko));
       if (!g) return null;
-      const k = kunciTarget(g, kodeSku, bulan);
+      const k = kunciTarget(g.kunci, kodeSku, bulan);
       const t = idx.get(k);
       return t ? hitung(k, t) : null;
     },
@@ -92,6 +127,17 @@ export function indexTargetSales(targets: readonly TargetSales[], master: readon
         .filter(([, t]) => t.periode === bulan)
         .map(([k, t]) => hitung(k, t))
         .sort((a, b) => a.group.localeCompare(b.group) || a.kode_sku.localeCompare(b.kode_sku));
+    },
+    group: (kodeToko) => groupToko.get(normKode(kodeToko))?.nama ?? null,
+    adaTarget(kodeToko, bulan) {
+      const g = groupToko.get(normKode(kodeToko));
+      return !!g && bertarget.has(`${g.kunci}|${bulan}`);
+    },
+    tidakCocok(bulan) {
+      const toko = new Map([...groupToko.values()].map((g) => [g.kunci, g.nama]));
+      const target = new Map(targets.filter((t) => t.periode === bulan).map((t) => [kunciGroup(t.customer_group), t.customer_group.trim()]));
+      const selisih = (a: Map<string, string>, b: Map<string, string>) => [...a].filter(([k]) => !b.has(k)).map(([, nama]) => nama).sort();
+      return { tanpaToko: selisih(target, toko), tanpaTarget: selisih(toko, target) };
     },
   };
 }
@@ -168,6 +214,13 @@ export interface NilaiGT {
   kode_salesman: string;
   divisi: string;
   nilai: number;
+  /** Diisi → pencapaian per principal bisa dirinci per SKU. */
+  kode_sku?: string;
+}
+
+export interface NilaiSku {
+  kode_sku: string;
+  nilai: number;
 }
 
 export interface TargetDivisi {
@@ -175,6 +228,8 @@ export interface TargetDivisi {
   target: number;
   realisasi: number;
   persen: number | null;
+  /** Nilai per SKU, terbesar di atas; jumlahnya = realisasi. */
+  sku: NilaiSku[];
 }
 
 /** Total hanya menghitung principal yang punya target, supaya pencapaian tidak terangkat penjualan principal lain. */
@@ -184,24 +239,25 @@ export interface PencapaianGT extends TotalTarget {
 }
 
 /** Nilai PO per salesman + principal. */
-export const nilaiDariPO = (po: readonly PurchaseOrder[]): NilaiGT[] => po.flatMap((p) => p.items.map((i) => ({ kode_salesman: p.kode_salesman, divisi: i.divisi, nilai: i.subtotal })));
+export const nilaiDariPO = (po: readonly PurchaseOrder[]): NilaiGT[] => po.flatMap((p) => p.items.map((i) => ({ kode_salesman: p.kode_salesman, divisi: i.divisi, kode_sku: normKode(i.kode_sku), nilai: i.subtotal })));
 
 /** Pencapaian satu bulan. `sales` null = gabungan semua salesman di `targets`/`nilai`. */
 export function pencapaianGT(targets: readonly TargetGT[], nilai: readonly NilaiGT[], bulan: string, sales: string | null = null): PencapaianGT {
   const sa = sales === null ? null : normKode(sales);
-  const m = new Map<string, { divisi: string; target: number; realisasi: number; ada: boolean }>();
+  const m = new Map<string, { divisi: string; target: number; realisasi: number; ada: boolean; sku: Map<string, number> }>();
   for (const t of targets) {
     if (t.periode !== bulan || (sa !== null && normKode(t.kode_salesman) !== sa)) continue;
     const k = normDivisi(t.divisi);
-    const r = m.get(k) ?? { divisi: t.divisi.trim(), target: 0, realisasi: 0, ada: true };
+    const r = m.get(k) ?? { divisi: t.divisi.trim(), target: 0, realisasi: 0, ada: true, sku: new Map() };
     r.target += t.target_sales;
     m.set(k, r);
   }
   for (const n of nilai) {
     if (sa !== null && normKode(n.kode_salesman) !== sa) continue;
     const k = normDivisi(n.divisi);
-    const r = m.get(k) ?? { divisi: n.divisi, target: 0, realisasi: 0, ada: false };
+    const r = m.get(k) ?? { divisi: n.divisi, target: 0, realisasi: 0, ada: false, sku: new Map() };
     r.realisasi += n.nilai;
+    if (n.kode_sku) r.sku.set(n.kode_sku, (r.sku.get(n.kode_sku) ?? 0) + n.nilai);
     m.set(k, r);
   }
   const rows = [...m.values()];
@@ -209,6 +265,12 @@ export function pencapaianGT(targets: readonly TargetGT[], nilai: readonly Nilai
     ...jumlahTarget(rows.filter((r) => r.ada)),
     divisi: rows
       .sort((a, b) => Number(b.ada) - Number(a.ada) || b.target - a.target || b.realisasi - a.realisasi || a.divisi.localeCompare(b.divisi))
-      .map(({ divisi, target, realisasi }) => ({ divisi, target, realisasi, persen: target > 0 ? Math.round((realisasi / target) * 100) : null })),
+      .map(({ divisi, target, realisasi, sku }) => ({
+        divisi,
+        target,
+        realisasi,
+        persen: target > 0 ? Math.round((realisasi / target) * 100) : null,
+        sku: [...sku].map(([kode_sku, nilai]) => ({ kode_sku, nilai })).sort((a, b) => b.nilai - a.nilai || a.kode_sku.localeCompare(b.kode_sku)),
+      })),
   };
 }

@@ -12,7 +12,7 @@ import { indexRiwayat, rincianToko } from './rincianToko';
 import { ringkasStoreMT, ringkasTipe, targetPerToko } from './ringkasMT';
 import { nilaiGTdariSs, realisasiSs, ssPerToko } from './ss';
 import { barisRealisasi, indexTargetToko, nilaiDariPO, pencapaianGT } from './target';
-import type { CekStok, MasterToko, Penagihan, PurchaseOrder, StatusKunjungan } from './types';
+import type { CekStok, HistoriSales, MasterToko, Penagihan, PurchaseOrder, StatusKunjungan } from './types';
 import { bacaFileSs, templateSs } from './uploadSs';
 import { callPlanBulan, nonRoute } from './visit';
 
@@ -70,7 +70,7 @@ describe('rincian toko GT', () => {
       produk: pm,
       channelToko: () => 'GT',
       namaToko: (k) => k,
-      riwayat: indexRiwayat([{ kode_toko: 'T1', kode_sku: 'B', tanggal_po: '2026-10-01', qty: 4 }], daftarPO, pm),
+      riwayat: indexRiwayat([['B', '2026-10-01', 4], ['Z', '2026-10-05', 7], ['A', '2025-01-02', 9], ['b', '2026-12-20', 1], ['B', '2026-08-01', 2], ['B', '2026-07-01', 1]].map(([kode_sku, tanggal_po, qty]) => ({ kode_toko: 'T1', kode_sku, tanggal_po, qty }) as HistoriSales)),
     });
 
   it('harian: PJP, PO, collection, kunjungan; riwayat sebelum periode; kompetitor terakhir', () => {
@@ -78,7 +78,12 @@ describe('rincian toko GT', () => {
     expect(Object.keys(r).sort()).toEqual(['T1', 'T2', 'T3', 'T4']);
     expect(r.T1).toMatchObject({ ec: 1, sku: 2, item: 2, nilai: 4000, tanggalKompetitor: '2026-12-07' });
     expect(r.T1.kompetitor[0].nama_produk).toBe('Haribo');
-    expect(r.T1.riwayat).toEqual([{ tanggal: '2026-11-30', nilai: 5000 }, { tanggal: '2026-10-01', nilai: 2000 }]);
+    // Semua histori upload tanpa batas jumlah order / periode; PO aplikasi tidak ikut.
+    expect(r.T1.riwayat.map((h) => [h.principal, h.nilai, h.sku.map((x) => [x.kode_sku, x.qty, x.nilai])])).toEqual([
+      ['CP PRINGLES', 9000, [['A', 9, 9000]]],
+      ['CP Yupi', 4000, [['B', 8, 4000]]],
+      ['Tanpa principal', 0, [['Z', 7, null]]],
+    ]);
     expect(r.T2).toMatchObject({ coll: 700, ec: 0 });
     expect(r.T3.ec).toBe(0); // dikunjungi tanpa PO
     expect(r.T4).toMatchObject({ ec: 0, nilai: 0 });
@@ -181,7 +186,7 @@ describe('upload Secondary Sales', () => {
   it('hitungan dashboard', () => {
     const rows = [{ tanggal: '2026-12-07', kode_toko: 'T1', kode_sku: 'A', qty: 1, nilai: 10 }, { tanggal: '2026-12-08', kode_toko: 'T1', kode_sku: 'A', qty: 1, nilai: 5 }];
     expect(ssPerToko(rows)).toEqual([{ kode_toko: 'T1', nilai: 15, qty: 2, sku: 1 }]);
-    expect(nilaiGTdariSs(rows.slice(0, 1), () => undefined, () => 'X')).toEqual([{ kode_salesman: '', divisi: 'X', nilai: 10 }]);
+    expect(nilaiGTdariSs(rows.slice(0, 1), () => undefined, () => 'X')).toEqual([{ kode_salesman: '', divisi: 'X', kode_sku: 'A', nilai: 10 }]);
     expect(realisasiSs(rows)[1]).toEqual({ kode_toko: 'T1', kode_sku: 'A', bulan: '2026-12', nilai: 5 });
   });
 });
@@ -219,6 +224,11 @@ describe('API /api/ss', () => {
     expect((await handleSs(get(), s, d, null)).status).toBe(401);
     expect((await handleSs(get(), s, d, spv)).status).toBe(200);
     expect((await handleSs(get('channel=MT&bulan=2026-12'), s, d, spv)).status).toBe(403);
+    const salesGt = sesiUji({ peran: 'sales', lingkup: ['S1'], izin: { 'app.gt': { lihat: true } } });
+    const r = await handleSs(get(), s, d, salesGt);
+    expect(((await r.json()).data as unknown[][]).map((x) => x[1])).toEqual(['T1']); // hanya tokonya sendiri
+    expect((await handleSs(get('channel=MT&bulan=2026-12'), s, d, salesGt)).status).toBe(403);
+    expect((await handleSs(post({ channel: 'GT', items: [x('2026-12-07', 'T1', 1)] }), s, d, salesGt)).status).toBe(403);
     expect((await handleSs(post({ channel: 'GT', items: [x('2026-12-07', 'T1', 1)] }), s, d, spv)).status).toBe(403);
     expect((await handleSs(get('channel=GT&bulan=2026-13'), s, d, SA)).status).toBe(400);
     for (const items of [[], [x('2026-02-30', 'T1', 1)], [x('2026-12-07', 'T1', 1.5)], [x('2026-12-07', '', 1)]]) expect((await handleSs(post({ channel: 'GT', items }), s, d, SA)).status).toBe(400);

@@ -1,24 +1,26 @@
-import { AlertOctagon, CheckCircle2, ChevronDown, HandCoins, Layers, ShoppingCart, Store, Target, Users } from 'lucide-react';
+import { AlertOctagon, CalendarDays, CheckCircle2, ChevronDown, HandCoins, Layers, ShoppingCart, Store, Target, Users } from 'lucide-react';
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ExportMenu } from '../../components/ExportMenu';
+import { StatusSs, useSs } from '../../components/DataSs';
 import { Pencapaian, TargetPanel } from '../../components/TargetPanel';
 import { TombolUploadSs } from '../../components/UploadSsSheet';
 import { Button, Card, cn, EmptyState, Input, ProgressBar, SummaryCard } from '../../components/ui';
 import { hitungKunjungan, indexFaktur, nilaiFaktur, normKode, type FakturDinilai } from '../../lib/billing';
 import { ringkasPenagihan } from '../../lib/collection';
+import { batasHk, ecPerHk, hariKerja, type EcHk } from '../../lib/hariKerja';
 import { ekspor, type FormatEkspor } from '../../lib/csv';
 import { formatTanggal, type ISODate } from '../../lib/dates';
 import { formatDesimal2, formatRupiah } from '../../lib/format';
-import { formatQty, itemMemenuhiMoq, ringkasPO } from '../../lib/order';
-import { indexRiwayat, rincianToko, type BarisToko, type IndexRiwayat } from '../../lib/rincianToko';
-import { nilaiGTdariSs, ssPerToko, TANPA_SALES } from '../../lib/ss';
+import { formatQty, itemMemenuhiMoq, kunciEc, ringkasPO } from '../../lib/order';
+import { indexRiwayat, rincianToko, type BarisToko, type IndexRiwayat, type PrincipalOrderLama } from '../../lib/rincianToko';
+import { nilaiGTdariSs, ringkasSs, ssPerToko, TANPA_SALES } from '../../lib/ss';
 import { nilaiDariPO, pencapaianGT, type NilaiGT } from '../../lib/target';
 import type { SsRow } from '../../lib/types';
 import { callPlanBulan, nonRoute, progres } from '../../lib/visit';
 import { useData } from '../../state';
 import { AdminPage, Table } from './AdminLayout';
-import { PilihSumber, StatusSs, usePeriode, useSs, useSumber, type PeriodeDashboard } from './dashboardUmum';
+import { PilihSumber, usePeriode, useSumber, type PeriodeDashboard } from './dashboardUmum';
 
 const BUCKET = [
   { label: 'Belum JT', test: (f: FakturDinilai) => f.status === 'BELUM_JATUH_TEMPO', color: 'bg-sky-400' },
@@ -122,7 +124,7 @@ function SelSalesman({ nama, kode, buka, onClick }: { nama: string; kode: string
 // ───────────────────────── RO ─────────────────────────
 
 function RealOrder({ p }: { p: PeriodeDashboard }) {
-  const { data, raw, channelToko, aktivitas, produk, salesmen } = useData();
+  const { data, raw, channelToko, aktivitas, salesmen } = useData();
   const bulanan = p.mode === 'bulan';
   const hari = useRingkasanHari(p.D, !bulanan);
   const bulan = useRingkasanBulan(p.bulan, bulanan);
@@ -136,14 +138,17 @@ function RealOrder({ p }: { p: PeriodeDashboard }) {
   const belum = jml((r) => r.belumTertagih);
 
   const { mode, D, bulan: bulanTarget } = p;
-  const nilai = useMemo<NilaiGT[]>(() => {
+  // PO GT dari tanggal 1 s.d. tanggal terpilih (harian) atau sebulan (bulanan): dasar target dan EC/HK.
+  const poBulan = useMemo(() => {
     const gt = new Set(salesmen.filter((s) => s.channel === 'GT').map((s) => s.kode));
-    return nilaiDariPO(aktivitas.po.filter((x) => gt.has(x.kode_salesman) && x.tanggal.startsWith(bulanTarget) && (mode === 'bulan' || x.tanggal <= D)));
+    return aktivitas.po.filter((x) => gt.has(x.kode_salesman) && x.tanggal.startsWith(bulanTarget) && (mode === 'bulan' || x.tanggal <= D));
   }, [aktivitas.po, salesmen, bulanTarget, mode, D]);
+  const nilai = useMemo<NilaiGT[]>(() => nilaiDariPO(poBulan), [poBulan]);
+  // Dijumlah per salesman, sama dengan kartu TOTAL EC.
+  const ecBulan = useMemo(() => new Set(poBulan.flatMap((x) => [...kunciEc([x])].map((k) => `${x.kode_salesman}|${k}`))).size, [poBulan]);
   const { gabungan, perSales } = useTargetGT(nilai, bulanTarget);
 
-  const produkMap = useMemo(() => new Map(produk.map((x) => [x.kode_sku, x])), [produk]);
-  const riwayat = useMemo(() => indexRiwayat(raw.histori, aktivitas.po, produkMap), [raw.histori, aktivitas.po, produkMap]);
+  const riwayat = useMemo(() => indexRiwayat(raw.histori), [raw.histori]);
 
   const aging = useMemo(() => {
     if (bulanan) return null;
@@ -172,6 +177,7 @@ function RealOrder({ p }: { p: PeriodeDashboard }) {
         <SummaryCard label="TOTAL EC" icon={<Users size={12} />} value={ec} accent="brand" hint="Toko dengan PO" />
         <SummaryCard label="TOTAL ITEM" icon={<Layers size={12} />} value={item} accent="brand" hint="SKU memenuhi MOQ" />
         <SummaryCard label="ITEM/EC" value={formatDesimal2(ec ? item / ec : 0)} accent="brand" />
+        <KartuEcHk x={ecPerHk(ecBulan, hkBerjalan(p))} />
         <SummaryCard label="TOTAL NILAI PO" icon={<ShoppingCart size={12} />} value={formatRupiah(jml((r) => r.nilai))} accent="brand" />
         <KartuTarget t={gabungan} />
       </div>
@@ -276,6 +282,21 @@ function RealOrder({ p }: { p: PeriodeDashboard }) {
   );
 }
 
+/** HK dari tanggal 1 s.d. tanggal terpilih (harian) atau s.d. hari ini / akhir bulan (bulanan). */
+const hkBerjalan = (p: PeriodeDashboard) => hariKerja(p.bulan, batasHk(p.bulan, p.mode === 'hari' ? p.D : null));
+
+function KartuEcHk({ x }: { x: EcHk }) {
+  return (
+    <SummaryCard
+      label="EC/HK"
+      icon={<CalendarDays size={12} />}
+      value={x.nilai === null ? '–' : x.nilai.toLocaleString('id-ID', { maximumFractionDigits: 1 })}
+      accent="brand"
+      hint={x.hk === null ? 'Daftar libur tahun ini belum ada' : `EC ${x.ec} ÷ HK ${x.hk}, sejak tanggal 1`}
+    />
+  );
+}
+
 function KartuTarget({ t }: { t: { target: number; realisasi: number; persen: number | null } }) {
   return <SummaryCard label="Target sales" icon={<Target size={12} />} value={t.persen === null ? '–' : `${t.persen}%`} accent={t.persen !== null && t.persen >= 100 ? 'green' : undefined} hint={t.persen === null ? 'Belum ada target' : `Target ${formatRupiah(t.target)}`} />;
 }
@@ -346,7 +367,7 @@ function TabelTokoRO({ sales, nama, p, riwayat }: { sales: string; nama: string;
             sku: b.sku,
             item: b.item,
             value_po: b.nilai,
-            historical_order: b.riwayat.map((h) => `${h.tanggal}: ${h.nilai}`).join('; '),
+            historical_order: b.riwayat.map((h) => `${h.principal}: ${h.sku.map((s) => `${s.kode_sku} ${s.nama_sku} ${s.qty} ${s.satuan} = ${s.nilai ?? 'harga belum ada'}`).join(', ')}`).join('; '),
             produk_kompetitor: teksKomp(b),
           })),
         )
@@ -360,7 +381,7 @@ function TabelTokoRO({ sales, nama, p, riwayat }: { sales: string; nama: string;
           <th className="text-right">SKU</th>
           <th className="text-right">Item</th>
           <th className="text-right">Value PO</th>
-          <th>Historical order</th>
+          <th title="Semua SKU yang pernah masuk ke toko di data Historical Order yang di-upload. Value = qty × harga sekarang.">Historical order (semua SKU)</th>
           <th>Produk kompetitor</th>
         </tr>
       }
@@ -382,8 +403,16 @@ function TabelTokoRO({ sales, nama, p, riwayat }: { sales: string; nama: string;
             </td>
             <td className="text-right tabular">{r.item}</td>
             <td className="whitespace-nowrap text-right font-semibold tabular">{formatRupiah(r.nilai)}</td>
-            <td className="whitespace-nowrap text-xs tabular text-slate-600">
-              {r.riwayat.length ? r.riwayat.map((h) => <div key={h.tanggal}>{`${formatTanggal(h.tanggal)} · ${formatRupiah(h.nilai)}`}</div>) : <span className="text-slate-400">Belum ada</span>}
+            <td className="min-w-[260px] max-w-[340px] text-xs text-slate-600">
+              {r.riwayat.length ? (
+                <ul className="space-y-1">
+                  {r.riwayat.map((h) => (
+                    <HistoriPrincipal key={h.principal} h={h} />
+                  ))}
+                </ul>
+              ) : (
+                <span className="text-slate-400">Belum ada</span>
+              )}
             </td>
             <td className="min-w-[160px] max-w-[260px] text-xs text-slate-600">
               {r.kompetitor.length ? (
@@ -428,6 +457,39 @@ function TabelTokoRO({ sales, nama, p, riwayat }: { sales: string; nama: string;
   );
 }
 
+/** Principal di Historical Order; klik untuk SKU, qty, dan value. */
+function HistoriPrincipal({ h }: { h: PrincipalOrderLama }) {
+  const [buka, setBuka] = useState(false);
+  const adaHarga = h.sku.some((s) => s.nilai !== null);
+  return (
+    <li>
+      <button type="button" aria-expanded={buka} onClick={() => setBuka(!buka)} className="flex w-full items-start justify-between gap-2 text-left hover:text-slate-900">
+        <span className="flex min-w-0 items-start gap-1">
+          <ChevronDown size={14} className={cn('mt-px shrink-0 text-slate-400 transition-transform', !buka && '-rotate-90')} aria-hidden />
+          <span>
+            <span className="font-medium text-slate-800">{h.principal}</span> · {h.sku.length} SKU
+          </span>
+        </span>
+        <span className="whitespace-nowrap font-semibold tabular text-slate-900">{adaHarga ? formatRupiah(h.nilai) : <TanpaHarga />}</span>
+      </button>
+      {buka && (
+        <ul className="mt-1 divide-y divide-slate-200/70 rounded-lg bg-slate-50 px-2">
+          {h.sku.map((s) => (
+            <li key={s.kode_sku} className="flex justify-between gap-3 py-1">
+              <span className="min-w-0 break-words">
+                {s.nama_sku} <span className="text-slate-500">· {s.qty.toLocaleString('id-ID')} {s.satuan}</span>
+              </span>
+              <span className="whitespace-nowrap tabular text-slate-900">{s.nilai === null ? <TanpaHarga /> : formatRupiah(s.nilai)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+const TanpaHarga = () => <span className="font-normal text-amber-700">harga belum ada</span>;
+
 // ───────────────────────── SS ─────────────────────────
 
 function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
@@ -443,10 +505,11 @@ function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
     };
   }, [salesmen, masterIdx]);
   const periode = useMemo(() => rows.filter((r) => r.tanggal.startsWith(awalan)), [rows, awalan]);
-  const nilai = useMemo(() => {
-    const divisi = new Map(produk.map((x) => [x.kode_sku, x.divisi]));
-    return nilaiGTdariSs(rows.filter((r) => mode === 'bulan' || r.tanggal <= D), salesToko, (s) => divisi.get(s));
-  }, [rows, mode, D, salesToko, produk]);
+  const sampai = useMemo(() => rows.filter((r) => mode === 'bulan' || r.tanggal <= D), [rows, mode, D]);
+  const produkMap = useMemo(() => new Map(produk.map((x) => [x.kode_sku, x])), [produk]);
+  const nilai = useMemo(() => nilaiGTdariSs(sampai, salesToko, (s) => produkMap.get(s)?.divisi), [sampai, salesToko, produkMap]);
+  const { ec, item } = useMemo(() => ringkasSs(periode, produkMap, 'GT'), [periode, produkMap]);
+  const ecBulan = useMemo(() => ringkasSs(sampai, produkMap, 'GT').ec, [sampai, produkMap]);
   const { gabungan, perSales } = useTargetGT(nilai, bulan);
 
   const perSR = useMemo(() => {
@@ -470,6 +533,9 @@ function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <SummaryCard label="Nilai SS" icon={<ShoppingCart size={12} />} value={formatRupiah(periode.reduce((a, r) => a + r.nilai, 0))} accent="brand" hint={p.label} />
         <KartuTarget t={gabungan} />
+        <SummaryCard label="TOTAL EC" icon={<Users size={12} />} value={ec} accent="brand" hint="Toko dengan penjualan SS per tanggal" />
+        <SummaryCard label="TOTAL ITEM" icon={<Layers size={12} />} value={item} accent="brand" hint="SKU memenuhi MOQ" />
+        <KartuEcHk x={ecPerHk(ecBulan, hkBerjalan(p))} />
         <SummaryCard label="Toko aktif" icon={<Store size={12} />} value={new Set(periode.map((r) => r.kode_toko)).size} hint="Toko dengan transaksi SS" />
         <SummaryCard label="SKU terjual" icon={<Layers size={12} />} value={new Set(periode.map((r) => r.kode_sku)).size} />
       </div>

@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, CalendarX2, CheckCircle2, ChevronRight, PackageCheck, Route as RouteIcon, Search, ShoppingCart, Store, UserRound } from 'lucide-react';
+import { Activity, AlertTriangle, CalendarX2, CheckCircle2, ChevronRight, PackageCheck, ReceiptText, Route as RouteIcon, Search, ShoppingCart, Store, UserRound } from 'lucide-react';
 import { KotakAkunSales } from '../sales/SalesLayout';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -11,6 +11,7 @@ import { compliance, daftarSkuMSL } from '../../lib/msl';
 import { formatJam, formatTimestamp, latestUpdate, useData } from '../../state';
 import { SalesBody, SalesHeader, SalesLayout, type NavItem } from '../sales/SalesLayout';
 import { useSalesSession } from '../sales/session';
+import { AchievementToko } from './AchievementToko';
 import { useMulaiProgres, useRuteMT, type BarisRuteMT } from './shared';
 
 const NAV_MT: NavItem[] = [
@@ -157,7 +158,7 @@ export function MtRutePage() {
 
 export function MtTokoListPage() {
   const { kode, D } = useSalesSession();
-  const { data, produkMT: produk, mslIdx, trxIdx, resetProgres, batalkanResetProgres } = useData();
+  const { data, produkMT: produk, mslIdx, trxIdx, targetSales, resetProgres, batalkanResetProgres } = useData();
   const { mulai, direset } = useMulaiProgres(kode, D);
   const toast = useToast();
   const nav = useNavigate();
@@ -255,7 +256,7 @@ export function MtTokoListPage() {
                     <div className="min-w-0 flex-1">
                       <div className="line-clamp-2 break-words font-semibold leading-snug text-slate-900">{m.nama_toko}</div>
                       <div className="truncate text-xs text-slate-500">
-                        {m.kode_toko}{m.cust_group ? ` · ${m.cust_group}` : ''}
+                        {m.kode_toko}{targetSales.group(m.kode_toko) ? ` · ${targetSales.group(m.kode_toko)}` : ''}
                       </div>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {c.warning > 0 ? (
@@ -349,6 +350,12 @@ export function MtAktivitasPage() {
   const { aktivitas, masterIdx, updatedAt } = useData();
   const rows = useRuteMT(kode, D);
   const po = aktivitas.po.filter((p) => p.kode_salesman === kode && p.tanggal === D);
+  const stok = aktivitas.stok.filter((s) => s.kode_salesman === kode && s.tanggal === D);
+  const nama = (k: string) => masterIdx.get(k)?.nama_toko ?? k;
+  const riwayat = [
+    ...po.map((p) => ({ id: p.id, t: p.createdAt, icon: PackageCheck, judul: `PO ${p.no_po} · ${formatRupiah(p.total)}`, sub: `${nama(p.kode_toko)} · ${p.items.length} SKU` })),
+    ...stok.map((s) => ({ id: s.id, t: s.createdAt, icon: ReceiptText, judul: 'Cek stok', sub: `${nama(s.kode_toko)} · ${s.internal.length} SKU · ${s.kompetitor.length} kompetitor` })),
+  ].sort((a, b) => b.t.localeCompare(a.t));
   const tokoPO = new Set(po.map((p) => p.kode_toko));
   const listed = rows.reduce((s, r) => s + r.listed, 0);
   const warning = rows.reduce((s, r) => s + r.warning, 0);
@@ -364,31 +371,25 @@ export function MtAktivitasPage() {
           <SummaryCard label="PO terkirim" value={po.length} accent="brand" />
           <SummaryCard label="Nilai PO" value={formatRupiah(po.reduce((s, p) => s + p.total, 0))} accent="brand" />
         </div>
+        <AchievementToko sales={kode} bulan={bulanDari(D)} />
         <div>
           <SectionTitle>Riwayat hari ini</SectionTitle>
-          {po.length === 0 ? (
+          {riwayat.length === 0 ? (
             <EmptyState title="Belum ada aktivitas">Buka toko di menu Rute, follow-up SKU yang ditandai warning, lalu kirim PO.</EmptyState>
           ) : (
             <Card className="divide-y divide-slate-100 px-4">
-              {po
-                .slice()
-                .reverse()
-                .map((p) => (
-                  <div key={p.id} className="flex items-start gap-3 py-3">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-600">
-                      <PackageCheck size={16} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold text-slate-900">
-                        PO {p.no_po} · {formatRupiah(p.total)}
-                      </div>
-                      <div className="truncate text-xs text-slate-500">
-                        {masterIdx.get(p.kode_toko)?.nama_toko} · {p.items.length} SKU
-                      </div>
-                    </div>
-                    <span className="shrink-0 text-xs tabular text-slate-400">{formatJam(p.createdAt)}</span>
+              {riwayat.map((e) => (
+                <div key={e.id} className="flex items-start gap-3 py-3">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-600">
+                    <e.icon size={16} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-slate-900">{e.judul}</div>
+                    <div className="truncate text-xs text-slate-500">{e.sub}</div>
                   </div>
-                ))}
+                  <span className="shrink-0 text-xs tabular text-slate-400">{formatJam(e.t)}</span>
+                </div>
+              ))}
             </Card>
           )}
         </div>

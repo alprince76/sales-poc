@@ -2,6 +2,7 @@ import { AlertOctagon, ListChecks, ShoppingCart, Store, Target } from 'lucide-re
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as XLSX from 'xlsx';
+import { StatusSs, useSs } from '../../components/DataSs';
 import { Pencapaian } from '../../components/TargetPanel';
 import { TombolUploadSs } from '../../components/UploadSsSheet';
 import { Badge, Card, cn, EmptyState, Input, ProgressBar, Segmented, SummaryCard } from '../../components/ui';
@@ -16,7 +17,7 @@ import { barisRealisasi, indexTargetToko } from '../../lib/target';
 import type { SsRow } from '../../lib/types';
 import { useData } from '../../state';
 import { AdminPage, Table } from './AdminLayout';
-import { PilihSumber, StatusSs, usePeriode, useSs, useSumber, type PeriodeDashboard } from './dashboardUmum';
+import { PilihSumber, usePeriode, useSumber, type PeriodeDashboard } from './dashboardUmum';
 
 /** Tanggal acuan compliance. Bulanan: hari ini bila bulan berjalan, selain itu akhir bulan. */
 function tanggalAcuan(D: ISODate, bulan: string | null): ISODate {
@@ -180,7 +181,7 @@ export function DashboardMTPage() {
 
 /** Isi dashboard; `ss` null = RO (PO salesman). */
 function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
-  const { raw, data, salesmen, aktivitas, produkMT, mslIdx, trxIdx: trxRO, masterIdx, channelToko } = useData();
+  const { raw, data, salesmen, aktivitas, produkMT, mslIdx, trxIdx: trxRO, masterIdx, channelToko, targetSales } = useData();
   const [tipe, setTipe] = useState<'' | TipeMT>('');
   const [cari, setCari] = useState('');
   const { mode, D, bulan, awalan } = p;
@@ -226,6 +227,7 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
     return { tabel, performa: ringkas(tokoMT) };
   }, [ss, aktivitas.po, raw.targettoko, data.pjp, masterIdx, tipeToko, tokoMT, channelToko, sku, bulan, bulanan, D, awalan]);
 
+  const tidakCocok = useMemo(() => targetSales.tidakCocok(bulan), [targetSales, bulan]);
   const cocokTipe = useCallback((kode: string) => !tipe || (tipeToko.get(kode) ?? 'LAIN') === tipe, [tipe, tipeToko]);
   const bolehPrincipal = useCallback((kode: string) => tokoMT.has(kode) && cocokTipe(kode), [tokoMT, cocokTipe]);
   const rows = semua.tabel.filter((r) => cocokTipe(r.kode_toko));
@@ -266,6 +268,12 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
         <SummaryCard label="Target sales" icon={<Target size={12} />} value={targetSemua.persen === null ? '–' : `${targetSemua.persen}%`} hint={targetSemua.persen === null ? 'Belum ada target toko' : `Target ${formatRupiah(targetSemua.target)}`} />
       </div>
 
+      {tidakCocok.tanpaToko.length > 0 && (
+        <p role="status" className="mt-5 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
+          Target Sales MT {formatBulan(bulan)}: {tidakCocok.tanpaToko.length} customer group tidak ditemukan di Store MT, jadi targetnya tidak tampil di sales: <b>{tidakCocok.tanpaToko.join(', ')}</b>.
+          {tidakCocok.tanpaTarget.length > 0 && <> Group di Store MT yang belum punya target: {tidakCocok.tanpaTarget.join(', ')}. Samakan nama group di kedua data.</>}
+        </p>
+      )}
       <Performance rows={semua.performa} pilihan={pilihan} tipe={tipe} p={p} />
       <AchievementPrincipal sku={sku} boleh={bolehPrincipal} periode={p.label} />
 

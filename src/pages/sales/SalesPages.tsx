@@ -12,8 +12,10 @@ import { daftarInkasso, type BarisInkasso } from '../../lib/inkasso';
 import { getPenagihanTerakhir, LABEL_STATUS_BAYAR, ringkasPenagihan } from '../../lib/collection';
 import { bulanDari, formatBulan, formatTanggal, geserBulan } from '../../lib/dates';
 import { formatDesimal2, formatRupiah } from '../../lib/format';
-import { TargetPanel } from '../../components/TargetPanel';
+import { StatusSs, useSs } from '../../components/DataSs';
+import { KotakAchievement, TargetPanel } from '../../components/TargetPanel';
 import { ringkasPO } from '../../lib/order';
+import { nilaiGTdariSs } from '../../lib/ss';
 import { nilaiDariPO, pencapaianGT } from '../../lib/target';
 import { callPlanBulan, nonRoute, progres } from '../../lib/visit';
 import { formatJam, formatTimestamp, latestUpdate, useData } from '../../state';
@@ -311,6 +313,12 @@ export function AktivitasPage() {
     () => pencapaianGT(raw.targetgt, nilaiDariPO(aktivitas.po.filter((p) => p.kode_salesman === kode && p.tanggal.startsWith(bulanTarget) && (mode === 'bulan' || p.tanggal <= D))), bulanTarget, kode),
     [raw.targetgt, aktivitas.po, kode, bulanTarget, mode, D],
   );
+  const ss = useSs('GT', bulanTarget, true);
+  const targetSs = useMemo(() => {
+    if (!ss.rows?.length) return null;
+    const nilai = nilaiGTdariSs(ss.rows.filter((r) => mode === 'bulan' || r.tanggal <= D), (k) => masterIdx.get(k)?.kode_salesman, (k) => produkMap.get(k)?.divisi);
+    return pencapaianGT(raw.targetgt, nilai, bulanTarget, kode);
+  }, [ss.rows, mode, D, masterIdx, produkMap, raw.targetgt, bulanTarget, kode]);
   const penHari = aktivitas.penagihan.filter((p) => p.kode_salesman === kode && p.tanggal === D);
   const poHari = aktivitas.po.filter((p) => p.kode_salesman === kode && p.tanggal === D);
   const stok = aktivitas.stok.filter((s) => s.kode_salesman === kode && s.tanggal === D);
@@ -360,7 +368,27 @@ export function AktivitasPage() {
           <SummaryCard label="ITEM/EC" value={formatDesimal2(rpo.itemPerEc)} accent="brand" />
           <SummaryCard label="TOTAL NILAI PO" value={formatRupiah(rpo.nilai)} accent="brand" />
         </div>
-        <TargetPanel judul={`Target sales ${formatBulan(bulanTarget)}`} ket={mode === 'hari' ? `Realisasi tanggal 1 s.d. ${formatTanggal(D)}` : undefined} data={target} />
+        <TargetPanel
+          satuKolom
+          judul={`Achievement ${formatBulan(bulanTarget)}`}
+          ket={[target.persen !== null && `Target ${formatRupiah(target.target)}`, mode === 'hari' && `Realisasi tanggal 1 s.d. ${formatTanggal(D)}`].filter(Boolean).join(' · ') || undefined}
+          data={targetSs}
+          ringkasan={
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <KotakAchievement label="Achievement RO" ket="PO aplikasi" t={target} />
+              <KotakAchievement label="Achievement SS" ket="Data upload SS" t={targetSs} kosong={ss.rows ? 'Belum ada data SS bulan ini' : ss.error ? 'Gagal dimuat' : 'Memuat…'} />
+            </div>
+          }
+          rincian={
+            targetSs ? (
+              <p className="mt-3 text-xs text-slate-500">Per principal dari data SS. Klik untuk melihat SKU.</p>
+            ) : ss.error ? (
+              <div className="mt-3">
+                <StatusSs ss={ss} />
+              </div>
+            ) : undefined
+          }
+        />
 
         <div>
           <SectionTitle>Riwayat hari ini</SectionTitle>

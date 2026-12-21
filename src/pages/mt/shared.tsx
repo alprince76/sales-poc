@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { Badge, cn } from '../../components/ui';
 import { QtyUnit } from '../../components/QtyUnit';
 import { normKode } from '../../lib/billing';
-import type { ISODate } from '../../lib/dates';
+import { formatBulan, type ISODate } from '../../lib/dates';
 import { bulanDari } from '../../lib/target';
 import { formatRupiah } from '../../lib/format';
 import { compliance, daftarSkuMSL, labelWarning, teksTerakhirOrder, type SkuMSL } from '../../lib/msl';
@@ -101,6 +101,20 @@ export function TargetInfo({ kodeToko, kodeSku, D }: { kodeToko: string; kodeSku
       {group && <BadgeTarget nama={`Target ${group.group}`} t={group} />}
       {toko && <BadgeTarget nama="Target toko ini" t={toko} />}
     </>
+  );
+}
+
+/** Catatan bila customer group toko belum punya target sama sekali di bulan D (supaya jelas kenapa target group tidak tampil). */
+export function GroupTanpaTarget({ kodeToko, D }: { kodeToko: string; D: ISODate }) {
+  const { targetSales, raw } = useData();
+  const bulan = bulanDari(D);
+  const group = targetSales.group(kodeToko);
+  // Admin belum mengisi target group bulan ini untuk siapa pun: tidak perlu catatan.
+  if (!group || targetSales.adaTarget(kodeToko, bulan) || !raw.target.some((t) => t.periode === bulan)) return null;
+  return (
+    <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+      Group {group} belum punya target {formatBulan(bulan)}. Hubungi admin bila seharusnya ada.
+    </p>
   );
 }
 
