@@ -29,8 +29,11 @@ export function batasHk(bulan: string, D: ISODate | null, hariIni: ISODate = tod
 export interface EcHk {
   ec: number;
   hk: number | null;
+  /** Pembagi jumlah salesman (1 = satu salesman). */
+  salesman: number;
   /** null = HK tidak diketahui atau 0. */
   nilai: number | null;
 }
 
-export const ecPerHk = (ec: number, hk: number | null): EcHk => ({ ec, hk, nilai: hk ? Math.round((ec / hk) * 10) / 10 : null });
+/** EC ÷ HK ÷ jumlah salesman, 1 desimal. null bila HK tidak diketahui / 0 atau tidak ada salesman. */
+export const ecPerHk = (ec: number, hk: number | null, salesman = 1): EcHk => ({ ec, hk, salesman, nilai: hk && salesman > 0 ? Math.round((ec / hk / salesman) * 10) / 10 : null });

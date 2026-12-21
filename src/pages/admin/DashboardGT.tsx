@@ -144,8 +144,16 @@ function RealOrder({ p }: { p: PeriodeDashboard }) {
     return aktivitas.po.filter((x) => gt.has(x.kode_salesman) && x.tanggal.startsWith(bulanTarget) && (mode === 'bulan' || x.tanggal <= D));
   }, [aktivitas.po, salesmen, bulanTarget, mode, D]);
   const nilai = useMemo<NilaiGT[]>(() => nilaiDariPO(poBulan), [poBulan]);
-  // Dijumlah per salesman, sama dengan kartu TOTAL EC.
-  const ecBulan = useMemo(() => new Set(poBulan.flatMap((x) => [...kunciEc([x])].map((k) => `${x.kode_salesman}|${k}`))).size, [poBulan]);
+  // EC sejak tanggal 1 per salesman; jumlahnya sama dengan cara kartu TOTAL EC menjumlah.
+  const ecBulan = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const k of new Set(poBulan.flatMap((x) => [...kunciEc([x])].map((e) => `${x.kode_salesman}|${e}`)))) {
+      const s = k.slice(0, k.indexOf('|'));
+      m.set(s, (m.get(s) ?? 0) + 1);
+    }
+    return m;
+  }, [poBulan]);
+  const hk = hkBerjalan(p);
   const { gabungan, perSales } = useTargetGT(nilai, bulanTarget);
 
   const riwayat = useMemo(() => indexRiwayat(raw.histori), [raw.histori]);
@@ -165,7 +173,7 @@ function RealOrder({ p }: { p: PeriodeDashboard }) {
     };
   }, [data.rovi, D, channelToko, bulanan]);
 
-  const kolom = bulanan ? 9 : 11;
+  const kolom = bulanan ? 10 : 12;
   return (
     <>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -177,7 +185,7 @@ function RealOrder({ p }: { p: PeriodeDashboard }) {
         <SummaryCard label="TOTAL EC" icon={<Users size={12} />} value={ec} accent="brand" hint="Toko dengan PO" />
         <SummaryCard label="TOTAL ITEM" icon={<Layers size={12} />} value={item} accent="brand" hint="SKU memenuhi MOQ" />
         <SummaryCard label="ITEM/EC" value={formatDesimal2(ec ? item / ec : 0)} accent="brand" />
-        <KartuEcHk x={ecPerHk(ecBulan, hkBerjalan(p))} />
+        <KartuEcHk x={ecPerHk(rows.reduce((a, r) => a + (ecBulan.get(r.kode) ?? 0), 0), hk, rows.length)} />
         <SummaryCard label="TOTAL NILAI PO" icon={<ShoppingCart size={12} />} value={formatRupiah(jml((r) => r.nilai))} accent="brand" />
         <KartuTarget t={gabungan} />
       </div>
@@ -211,6 +219,7 @@ function RealOrder({ p }: { p: PeriodeDashboard }) {
               <th className="text-right">EC</th>
               <th className="text-right">Item</th>
               <th className="text-right">Item/EC</th>
+              <th className="text-right" title="EC sejak tanggal 1 ÷ HK berjalan">EC/HK</th>
               <th className="text-right">Nilai PO</th>
               <th>Target sales</th>
             </tr>
@@ -235,6 +244,7 @@ function RealOrder({ p }: { p: PeriodeDashboard }) {
                 <td className="text-right tabular">{r.ec}</td>
                 <td className="text-right tabular">{r.totalItem}</td>
                 <td className="text-right tabular">{formatDesimal2(r.itemPerEc)}</td>
+                <SelEcHk x={ecPerHk(ecBulan.get(r.kode) ?? 0, hk)} />
                 <td className="whitespace-nowrap text-right tabular">{formatRupiah(r.nilai)}</td>
                 <td>
                   <Pencapaian {...perSales(r.kode)} />
@@ -285,14 +295,26 @@ function RealOrder({ p }: { p: PeriodeDashboard }) {
 /** HK dari tanggal 1 s.d. tanggal terpilih (harian) atau s.d. hari ini / akhir bulan (bulanan). */
 const hkBerjalan = (p: PeriodeDashboard) => hariKerja(p.bulan, batasHk(p.bulan, p.mode === 'hari' ? p.D : null));
 
+const teksEcHk = (x: EcHk) => (x.nilai === null ? '–' : x.nilai.toLocaleString('id-ID', { maximumFractionDigits: 1 }));
+
+/** Sel EC/HK satu salesman + EC sejak tanggal 1. */
+function SelEcHk({ x }: { x: EcHk }) {
+  return (
+    <td className="whitespace-nowrap text-right tabular">
+      {teksEcHk(x)}
+      <div className="text-xs text-slate-500">EC {x.ec}</div>
+    </td>
+  );
+}
+
 function KartuEcHk({ x }: { x: EcHk }) {
   return (
     <SummaryCard
       label="EC/HK"
       icon={<CalendarDays size={12} />}
-      value={x.nilai === null ? '–' : x.nilai.toLocaleString('id-ID', { maximumFractionDigits: 1 })}
+      value={teksEcHk(x)}
       accent="brand"
-      hint={x.hk === null ? 'Daftar libur tahun ini belum ada' : `EC ${x.ec} ÷ HK ${x.hk}, sejak tanggal 1`}
+      hint={x.hk === null ? 'Daftar libur tahun ini belum ada' : `EC ${x.ec} ÷ HK ${x.hk} ÷ ${x.salesman} salesman, sejak tanggal 1`}
     />
   );
 }
@@ -509,23 +531,31 @@ function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
   const produkMap = useMemo(() => new Map(produk.map((x) => [x.kode_sku, x])), [produk]);
   const nilai = useMemo(() => nilaiGTdariSs(sampai, salesToko, (s) => produkMap.get(s)?.divisi), [sampai, salesToko, produkMap]);
   const { ec, item } = useMemo(() => ringkasSs(periode, produkMap, 'GT'), [periode, produkMap]);
-  const ecBulan = useMemo(() => ringkasSs(sampai, produkMap, 'GT').ec, [sampai, produkMap]);
+  const hk = hkBerjalan(p);
+  const jumlahSales = salesmen.filter((s) => s.channel === 'GT').length;
   const { gabungan, perSales } = useTargetGT(nilai, bulan);
 
   const perSR = useMemo(() => {
-    const kel = new Map<string, SsRow[]>();
-    for (const r of periode) {
-      const s = salesToko(r.kode_toko);
-      const l = kel.get(s);
-      if (l) l.push(r);
-      else kel.set(s, [r]);
-    }
-    const daftar = [...salesmen.filter((s) => s.channel === 'GT'), ...(kel.has(TANPA_SALES) ? [{ kode: TANPA_SALES, nama: 'Tanpa salesman' }] : [])];
+    const kelompok = (rs: readonly SsRow[]) => {
+      const kel = new Map<string, SsRow[]>();
+      for (const r of rs) {
+        const s = salesToko(r.kode_toko);
+        const l = kel.get(s);
+        if (l) l.push(r);
+        else kel.set(s, [r]);
+      }
+      return kel;
+    };
+    const kel = kelompok(periode);
+    const kelBulan = kelompok(sampai);
+    const daftar = [...salesmen.filter((s) => s.channel === 'GT'), ...(kel.has(TANPA_SALES) || kelBulan.has(TANPA_SALES) ? [{ kode: TANPA_SALES, nama: 'Tanpa salesman' }] : [])];
     return daftar.map((s) => {
       const toko = ssPerToko(kel.get(s.kode) ?? []);
-      return { kode: s.kode, nama: s.nama, toko: toko.map((t) => ({ ...t, nama_toko: masterIdx.get(t.kode_toko)?.nama_toko ?? t.kode_toko })), nilai: toko.reduce((a, t) => a + t.nilai, 0), sku: new Set((kel.get(s.kode) ?? []).map((r) => r.kode_sku)).size };
+      return { kode: s.kode, nama: s.nama, toko: toko.map((t) => ({ ...t, nama_toko: masterIdx.get(t.kode_toko)?.nama_toko ?? t.kode_toko })), nilai: toko.reduce((a, t) => a + t.nilai, 0), sku: new Set((kel.get(s.kode) ?? []).map((r) => r.kode_sku)).size, ...ringkasSs(kel.get(s.kode) ?? [], produkMap, 'GT'), ecBulan: ringkasSs(kelBulan.get(s.kode) ?? [], produkMap, 'GT').ec };
     });
-  }, [periode, salesToko, salesmen, masterIdx]);
+  }, [periode, sampai, salesToko, salesmen, masterIdx, produkMap]);
+  // Kartu: semua EC (termasuk toko tanpa salesman) ÷ HK ÷ jumlah salesman GT.
+  const ecBulan = perSR.reduce((a, r) => a + r.ecBulan, 0);
 
   if (!rows.length) return <EmptyState title="Belum ada Secondary Sales GT di bulan ini">Klik Upload SS untuk mengunggah data SDR37.</EmptyState>;
   return (
@@ -535,7 +565,8 @@ function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
         <KartuTarget t={gabungan} />
         <SummaryCard label="TOTAL EC" icon={<Users size={12} />} value={ec} accent="brand" hint="Toko dengan penjualan SS per tanggal" />
         <SummaryCard label="TOTAL ITEM" icon={<Layers size={12} />} value={item} accent="brand" hint="SKU memenuhi MOQ" />
-        <KartuEcHk x={ecPerHk(ecBulan, hkBerjalan(p))} />
+        <SummaryCard label="ITEM/EC" value={formatDesimal2(ec ? item / ec : 0)} accent="brand" />
+        <KartuEcHk x={ecPerHk(ecBulan, hk, jumlahSales)} />
         <SummaryCard label="Toko aktif" icon={<Store size={12} />} value={new Set(periode.map((r) => r.kode_toko)).size} hint="Toko dengan transaksi SS" />
         <SummaryCard label="SKU terjual" icon={<Layers size={12} />} value={new Set(periode.map((r) => r.kode_sku)).size} />
       </div>
@@ -554,6 +585,10 @@ function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
               <th>Salesman</th>
               <th className="text-right">Toko aktif</th>
               <th className="text-right">SKU</th>
+              <th className="text-right">EC</th>
+              <th className="text-right">Item</th>
+              <th className="text-right">Item/EC</th>
+              <th className="text-right" title="EC sejak tanggal 1 ÷ HK berjalan">EC/HK</th>
               <th className="text-right">Nilai SS</th>
               <th>Target sales</th>
             </tr>
@@ -567,6 +602,10 @@ function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
                 </td>
                 <td className="text-right tabular">{r.toko.length}</td>
                 <td className="text-right tabular">{r.sku}</td>
+                <td className="text-right tabular">{r.ec}</td>
+                <td className="text-right tabular">{r.item}</td>
+                <td className="text-right tabular">{formatDesimal2(r.ec ? r.item / r.ec : 0)}</td>
+                {r.kode === TANPA_SALES ? <td className="text-right text-slate-400">–</td> : <SelEcHk x={ecPerHk(r.ecBulan, hk)} />}
                 <td className="whitespace-nowrap text-right font-semibold tabular">{formatRupiah(r.nilai)}</td>
                 <td>
                   <Pencapaian {...perSales(r.kode)} />
@@ -574,7 +613,7 @@ function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
               </tr>
               {buka === r.kode && (
                 <tr className="bg-slate-50/70">
-                  <td colSpan={5}>
+                  <td colSpan={9}>
                     <div className="space-y-4 py-2">
                       {r.kode !== TANPA_SALES && <TargetPanel polos judul={`Target ${r.nama} per principal`} ket={ketTarget(p)} data={perSales(r.kode)} />}
                       <DaftarToko

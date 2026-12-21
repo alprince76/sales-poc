@@ -82,3 +82,9 @@ it('stok MT: semua SKU MT, SKU listed toko didahulukan', () => {
   expect(daftarSkuStok(produk, [], 'MT', new Set(['B'])).map((x) => x.kode_sku)).toEqual(['B', 'A', 'G']);
   expect(daftarSkuStok(produk, []).map((x) => x.kode_sku)).toEqual(['G']);
 });
+
+it('EC/HK dibagi jumlah salesman', () => {
+  expect(ecPerHk(838, 19, 3)).toMatchObject({ nilai: 14.7, salesman: 3 });
+  expect(ecPerHk(838, 19).nilai).toBe(44.1);
+  expect(ecPerHk(10, 19, 0).nilai).toBeNull();
+});
