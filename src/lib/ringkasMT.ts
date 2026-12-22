@@ -138,3 +138,62 @@ export function achievementToko(x: MasukanAchievement): TokoAchievement[] {
     })
     .sort((a, b) => b.ss.target - a.ss.target || b.nilaiSs - a.nilaiSs || a.nama_toko.localeCompare(b.nama_toko));
 }
+
+// ───────────────────────── SS per principal (Achievement Principal, Dashboard MT) ─────────────────────────
+
+export interface SkuSsPrincipal {
+  kode_sku: string;
+  nilai: number;
+  /** Toko dengan qty > 0. */
+  toko: number;
+  /** Toko yang menjual SKU ini dan memang me-listing-nya. */
+  tokoListed: number;
+}
+
+export interface SsPrincipal {
+  principal: string;
+  nilai: number;
+  /** Toko dengan penjualan (qty > 0) di principal ini. */
+  toko: number;
+  /** Nilai SS dari pasangan toko + SKU yang tidak ada di SKU Listed. */
+  nilaiTidakListed: number;
+  /** Terbesar di atas. */
+  sku: SkuSsPrincipal[];
+}
+
+/** SS dikelompokkan per principal → SKU, dengan penanda apakah pasangan toko + SKU itu listed. */
+export function ssPerPrincipal(
+  rows: readonly { kode_toko: string; kode_sku: string; qty: number; nilai: number }[],
+  x: { boleh: (kodeToko: string) => boolean; divisi: (kodeSku: string) => string; listed: (kodeToko: string) => ReadonlySet<string> | undefined },
+): Map<string, SsPrincipal> {
+  const m = new Map<string, { nilai: number; toko: Set<string>; tidak: number; sku: Map<string, { nilai: number; toko: Set<string>; listed: Set<string> }> }>();
+  for (const r of rows) {
+    if (!x.boleh(r.kode_toko)) continue;
+    const d = x.divisi(r.kode_sku);
+    let p = m.get(d);
+    if (!p) m.set(d, (p = { nilai: 0, toko: new Set(), tidak: 0, sku: new Map() }));
+    let s = p.sku.get(r.kode_sku);
+    if (!s) p.sku.set(r.kode_sku, (s = { nilai: 0, toko: new Set(), listed: new Set() }));
+    const listed = !!x.listed(r.kode_toko)?.has(r.kode_sku);
+    p.nilai += r.nilai;
+    s.nilai += r.nilai;
+    if (!listed) p.tidak += r.nilai;
+    if (r.qty > 0) {
+      p.toko.add(r.kode_toko);
+      s.toko.add(r.kode_toko);
+      if (listed) s.listed.add(r.kode_toko);
+    }
+  }
+  return new Map(
+    [...m].map(([principal, p]) => [
+      principal,
+      {
+        principal,
+        nilai: p.nilai,
+        toko: p.toko.size,
+        nilaiTidakListed: p.tidak,
+        sku: [...p.sku].map(([kode_sku, s]) => ({ kode_sku, nilai: s.nilai, toko: s.toko.size, tokoListed: s.listed.size })).sort((a, b) => b.nilai - a.nilai || a.kode_sku.localeCompare(b.kode_sku)),
+      },
+    ]),
+  );
+}

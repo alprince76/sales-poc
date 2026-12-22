@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { batasHk, ecPerHk, hariKerja } from './hariKerja';
 import type { ProdukLengkap } from './order';
-import { achievementToko } from './ringkasMT';
+import { achievementToko, ssPerPrincipal } from './ringkasMT';
 import { nilaiGTdariSs, realisasiSs, ringkasSs } from './ss';
 import { daftarSkuStok } from './stock';
 import { groupPerToko, indexTargetSales, indexTargetToko, pencapaianGT } from './target';
@@ -87,4 +87,17 @@ it('EC/HK dibagi jumlah salesman', () => {
   expect(ecPerHk(838, 19, 3)).toMatchObject({ nilai: 14.7, salesman: 3 });
   expect(ecPerHk(838, 19).nilai).toBe(44.1);
   expect(ecPerHk(10, 19, 0).nilai).toBeNull();
+});
+
+it('SS per principal: SKU yang terjual tetapi tidak listed tetap terlihat, dipisah', () => {
+  const listed = new Map([['T1', new Set(['P1'])], ['T2', new Set<string>()]]);
+  const rows = [ss('2026-12-01', 'T1', 'P1', 2, 100), ss('2026-12-01', 'T1', 'P2', 1, 50), ss('2026-12-02', 'T2', 'P1', 3, 300), ss('2026-12-02', 'T2', 'P1', -1, -20), ss('2026-12-02', 'LUAR', 'P1', 9, 999)];
+  const m = ssPerPrincipal(rows, { boleh: (t) => t !== 'LUAR', divisi: () => 'CP PRINGLES', listed: (t) => listed.get(t) });
+  expect(m.get('CP PRINGLES')).toEqual({
+    principal: 'CP PRINGLES',
+    nilai: 430,
+    toko: 2,
+    nilaiTidakListed: 330,
+    sku: [{ kode_sku: 'P1', nilai: 380, toko: 2, tokoListed: 1 }, { kode_sku: 'P2', nilai: 50, toko: 1, tokoListed: 0 }],
+  });
 });
