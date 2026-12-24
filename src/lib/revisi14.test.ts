@@ -46,3 +46,24 @@ describe('SS GT per toko', () => {
     expect(ringkasSs(rows, produk, 'GT')).toEqual({ ec: 2, item: 3 });
   });
 });
+
+describe('rincian SS per toko (GT)', () => {
+  it('principal → SKU, qty & nilai termasuk retur, item per baris memenuhi MOQ, principal urut kode', async () => {
+    const { ssPerPrincipalToko } = await import('./ss');
+    const produk = new Map([
+      ['A', { moq: 6, punyaMoq: true }],
+      ['B', { moq: 1, punyaMoq: false }],
+    ]);
+    const rows = [
+      { tanggal: '2026-12-01', kode_toko: 'T1', kode_sku: 'A', qty: 2, nilai: 20 },
+      { tanggal: '2026-12-02', kode_toko: 'T1', kode_sku: 'A', qty: 6, nilai: 60 },
+      { tanggal: '2026-12-02', kode_toko: 'T1', kode_sku: 'B', qty: 1, nilai: 5 },
+      { tanggal: '2026-12-03', kode_toko: 'T1', kode_sku: 'B', qty: -1, nilai: -5 },
+    ];
+    const div = (k: string) => (k === 'A' ? 'CP HUKI' : 'CP PRINGLES');
+    const r = ssPerPrincipalToko(rows, { divisi: div, produk, channel: 'GT', banding: bandingPrincipal });
+    expect(r.map((p) => p.principal)).toEqual(['CP PRINGLES', 'CP HUKI']);
+    expect(r[1]).toEqual({ principal: 'CP HUKI', nilai: 80, sku: [{ kode_sku: 'A', qty: 8, nilai: 80, item: 1 }] });
+    expect(r[0].sku[0]).toEqual({ kode_sku: 'B', qty: 0, nilai: 0, item: 1 });
+  });
+});

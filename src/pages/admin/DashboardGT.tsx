@@ -12,9 +12,10 @@ import { batasHk, ecPerHk, hariKerja, type EcHk } from '../../lib/hariKerja';
 import { ekspor, type FormatEkspor } from '../../lib/csv';
 import { formatTanggal, type ISODate } from '../../lib/dates';
 import { formatDesimal2, formatRupiah } from '../../lib/format';
-import { formatQty, itemMemenuhiMoq, kunciEc, ringkasPO } from '../../lib/order';
+import { formatQty, itemMemenuhiMoq, kunciEc, ringkasPO, type ProdukLengkap } from '../../lib/order';
 import { indexRiwayat, rincianToko, type BarisToko, type IndexRiwayat, type PrincipalOrderLama } from '../../lib/rincianToko';
-import { nilaiGTdariSs, ringkasSs, ssPerToko, TANPA_SALES } from '../../lib/ss';
+import { bandingPrincipal } from '../../lib/principal';
+import { nilaiGTdariSs, ringkasSs, ssPerPrincipalToko, ssPerToko, TANPA_SALES } from '../../lib/ss';
 import { nilaiDariPO, pencapaianGT, type NilaiGT } from '../../lib/target';
 import type { SsRow } from '../../lib/types';
 import { callPlanBulan, nonRoute, progres } from '../../lib/visit';
@@ -510,6 +511,39 @@ function HistoriPrincipal({ h }: { h: PrincipalOrderLama }) {
   );
 }
 
+/** Rincian SS satu toko: principal → SKU, seperti rincian principal di Dashboard MT. */
+function RincianSkuSs({ rows, produkMap }: { rows: readonly SsRow[]; produkMap: ReadonlyMap<string, ProdukLengkap> }) {
+  const daftar = useMemo(() => ssPerPrincipalToko(rows, { divisi: (k) => produkMap.get(k)?.divisi, produk: produkMap, channel: 'GT', banding: bandingPrincipal }), [rows, produkMap]);
+  return (
+    <div className="space-y-2 py-1" aria-label="Rincian SKU">
+      {daftar.map((p) => (
+        <div key={p.principal}>
+          <p className="flex justify-between gap-3 text-xs font-semibold text-slate-700">
+            <span>
+              {p.principal} · {p.sku.length} SKU
+            </span>
+            <span className="tabular">{formatRupiah(p.nilai)}</span>
+          </p>
+          <ul className="divide-y divide-slate-200/70">
+            {p.sku.map((s) => (
+              <li key={s.kode_sku} className="flex justify-between gap-3 py-1 text-xs">
+                <span>
+                  <span className="font-mono text-slate-500">{s.kode_sku}</span> {produkMap.get(s.kode_sku)?.nama_sku ?? 'SKU tidak ada di Master SKU'}
+                  {s.qty > 0 && !s.item && <span className="ml-1.5 font-medium text-amber-700">di bawah MOQ {produkMap.get(s.kode_sku)?.moq}</span>}
+                  {s.qty <= 0 && <span className="ml-1.5 font-medium text-amber-700">retur</span>}
+                </span>
+                <span className="whitespace-nowrap tabular">
+                  {s.qty.toLocaleString('id-ID')} pcs = <b>{formatRupiah(s.nilai)}</b>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const TanpaHarga = () => <span className="font-normal text-amber-700">harga belum ada</span>;
 
 // ───────────────────────── SS ─────────────────────────
@@ -517,6 +551,7 @@ const TanpaHarga = () => <span className="font-normal text-amber-700">harga belu
 function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
   const { salesmen, masterIdx, produk } = useData();
   const [buka, setBuka] = useState<string | null>(null);
+  const [bukaToko, setBukaToko] = useState('');
   const { awalan, mode, D, bulan } = p;
   const salesToko = useMemo(() => {
     const gt = new Set(salesmen.filter((s) => s.channel === 'GT').map((s) => s.kode));
@@ -554,7 +589,7 @@ function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
       const toko = ssPerToko(baris);
       const perToko = new Map<string, SsRow[]>();
       for (const r of baris) perToko.set(r.kode_toko, [...(perToko.get(r.kode_toko) ?? []), r]);
-      return { kode: s.kode, nama: s.nama, toko: toko.map((t) => ({ ...t, ...ringkasSs(perToko.get(t.kode_toko) ?? [], produkMap, 'GT'), nama_toko: masterIdx.get(t.kode_toko)?.nama_toko ?? t.kode_toko })), nilai: toko.reduce((a, t) => a + t.nilai, 0), sku: new Set((kel.get(s.kode) ?? []).map((r) => r.kode_sku)).size, ...ringkasSs(kel.get(s.kode) ?? [], produkMap, 'GT'), ecBulan: ringkasSs(kelBulan.get(s.kode) ?? [], produkMap, 'GT').ec };
+      return { kode: s.kode, nama: s.nama, toko: toko.map((t) => ({ ...t, ...ringkasSs(perToko.get(t.kode_toko) ?? [], produkMap, 'GT'), rows: perToko.get(t.kode_toko) ?? [], nama_toko: masterIdx.get(t.kode_toko)?.nama_toko ?? t.kode_toko })), nilai: toko.reduce((a, t) => a + t.nilai, 0), sku: new Set((kel.get(s.kode) ?? []).map((r) => r.kode_sku)).size, ...ringkasSs(kel.get(s.kode) ?? [], produkMap, 'GT'), ecBulan: ringkasSs(kelBulan.get(s.kode) ?? [], produkMap, 'GT').ec };
     });
   }, [periode, sampai, salesToko, salesmen, masterIdx, produkMap]);
   // Kartu: semua EC (termasuk toko tanpa salesman) ÷ HK ÷ jumlah salesman GT.
@@ -636,16 +671,29 @@ function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
                           </tr>
                         }
                         baris={(t) => (
-                          <tr key={t.kode_toko}>
-                            <td className="font-mono text-xs text-slate-600">{t.kode_toko}</td>
-                            <td className="font-medium text-slate-900">{t.nama_toko}</td>
-                            <td className={cn('text-right font-semibold tabular', t.ec ? 'text-emerald-700' : 'text-slate-400')}>{t.ec}</td>
-                            <td className="text-right tabular">{t.sku}</td>
-                            <td className="text-right tabular">{t.item}</td>
-                            <td className="text-right tabular">{formatDesimal2(t.ec ? t.item / t.ec : 0)}</td>
-                            <td className="text-right tabular">{t.qty.toLocaleString('id-ID')}</td>
-                            <td className="whitespace-nowrap text-right font-semibold tabular">{formatRupiah(t.nilai)}</td>
-                          </tr>
+                          <Fragment key={t.kode_toko}>
+                            <tr>
+                              <td className="font-mono text-xs text-slate-600">{t.kode_toko}</td>
+                              <td className="font-medium text-slate-900">{t.nama_toko}</td>
+                              <td className={cn('text-right font-semibold tabular', t.ec ? 'text-emerald-700' : 'text-slate-400')}>{t.ec}</td>
+                              <td className="text-right">
+                                <button type="button" aria-expanded={bukaToko === t.kode_toko} onClick={() => setBukaToko(bukaToko === t.kode_toko ? '' : t.kode_toko)} className="inline-flex items-center gap-1 whitespace-nowrap font-semibold tabular text-brand-700 hover:underline">
+                                  {t.sku} SKU <ChevronDown size={14} className={cn('transition-transform', bukaToko === t.kode_toko && 'rotate-180')} aria-hidden />
+                                </button>
+                              </td>
+                              <td className="text-right tabular">{t.item}</td>
+                              <td className="text-right tabular">{formatDesimal2(t.ec ? t.item / t.ec : 0)}</td>
+                              <td className="text-right tabular">{t.qty.toLocaleString('id-ID')}</td>
+                              <td className="whitespace-nowrap text-right font-semibold tabular">{formatRupiah(t.nilai)}</td>
+                            </tr>
+                            {bukaToko === t.kode_toko && (
+                              <tr className="bg-slate-50">
+                                <td colSpan={8}>
+                                  <RincianSkuSs rows={t.rows} produkMap={produkMap} />
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
                         )}
                       />
                     </div>

@@ -75,3 +75,41 @@ export function ssPerToko(rows: readonly SsRow[]): SsToko[] {
   }
   return [...m].map(([kode_toko, x]) => ({ kode_toko, nilai: x.nilai, qty: x.qty, sku: x.sku.size })).sort((a, b) => b.nilai - a.nilai);
 }
+
+export interface SkuSsToko {
+  kode_sku: string;
+  qty: number;
+  nilai: number;
+  /** Jumlah baris (tanggal) yang dihitung sebagai Item (memenuhi MOQ). */
+  item: number;
+}
+export interface PrincipalSsToko {
+  principal: string;
+  nilai: number;
+  /** Nilai terbesar di atas. */
+  sku: SkuSsToko[];
+}
+
+/** Rincian SS satu toko: principal → SKU (qty & nilai termasuk retur). Principal diurut dengan `banding`. */
+export function ssPerPrincipalToko(
+  rows: readonly SsRow[],
+  x: { divisi: (kodeSku: string) => string | undefined; produk: ReadonlyMap<string, Pick<ProdukLengkap, 'moq' | 'punyaMoq'>>; channel: ChannelSs; banding: (a: string, b: string) => number },
+): PrincipalSsToko[] {
+  const m = new Map<string, Map<string, SkuSsToko>>();
+  for (const r of rows) {
+    const d = x.divisi(r.kode_sku) ?? TANPA_PRINCIPAL;
+    let p = m.get(d);
+    if (!p) m.set(d, (p = new Map()));
+    let s = p.get(r.kode_sku);
+    if (!s) p.set(r.kode_sku, (s = { kode_sku: r.kode_sku, qty: 0, nilai: 0, item: 0 }));
+    s.qty += r.qty;
+    s.nilai += r.nilai;
+    if (itemMemenuhiMoq(r, x.produk, x.channel)) s.item++;
+  }
+  return [...m]
+    .map(([principal, p]) => {
+      const sku = [...p.values()].sort((a, b) => b.nilai - a.nilai || a.kode_sku.localeCompare(b.kode_sku));
+      return { principal, nilai: sku.reduce((a, s) => a + s.nilai, 0), sku };
+    })
+    .sort((a, b) => x.banding(a.principal, b.principal));
+}

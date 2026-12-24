@@ -43,7 +43,7 @@ export function lastOrder(
 export type TipeMT = 'MTICP' | 'MTKA' | 'MMKA' | 'MTIDC' | 'LAIN';
 export const LABEL_TIPE_MT: Record<TipeMT, string> = { MTICP: 'MTI-CP', MTKA: 'MTKA', MMKA: 'MMKA', MTIDC: 'MTI-DC', LAIN: 'Belum diisi' };
 /** Urutan channel MT di filter & Performance. */
-export const DAFTAR_TIPE_MT: readonly TipeMT[] = ['MTICP', 'MTKA', 'MMKA', 'MTIDC'];
+export const DAFTAR_TIPE_MT: readonly TipeMT[] = ['MMKA', 'MTKA', 'MTICP', 'MTIDC'];
 
 /**
  * Channel MT dari kolom tipe_outlet. Nama lama tetap diterima: MTI → MTI-CP, MTI-GT → MTI-DC.

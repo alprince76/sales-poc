@@ -78,7 +78,7 @@ Sheet dipilih berdasarkan nama (lihat kolom Sheet) atau sheet pertama, jadi `Dum
 
 | Data | Sheet | Kolom wajib | Opsional |
 |---|---|---|---|
-| Master Outlet | `Master_Toko` | kode_salesman, nama_salesman, kode_toko, nama_toko | salesman_bw, area, alamat, alamat_1..alamat_4 (bill address), tipe_outlet (channel MT: MTI-CP / MTKA / MMKA / MTI-DC; nama lama MTI & MTI-GT tetap terbaca), cust_group (MT), rpp13 (average sales), limit_kredit, status_blokir (YA/TIDAK), channel (GT/MT), tipe_bayar (TUNAI/KREDIT), top_hari |
+| Master Outlet | `Master_Toko` | kode_salesman, nama_salesman, kode_toko, nama_toko | salesman_bw, area, alamat, alamat_1..alamat_4 (bill address), tipe_outlet (channel MT: MMKA / MTKA / MTI-CP / MTI-DC; nama lama MTI & MTI-GT tetap terbaca), cust_group (MT), rpp13 (average sales), limit_kredit, status_blokir (YA/TIDAK), channel (GT/MT), tipe_bayar (TUNAI/KREDIT), top_hari |
 | DI AWAL (AR) | `ROVI` | kode_toko, nama_toko, no_faktur, tanggal_faktur, tanggal_jatuh_tempo, nilai_faktur, sisa_tagihan | divisi (DNE/CBN/MRS/…) |
 | PJP | `PJP` | kode_salesman, nama_salesman, tanggal_kunjungan, kode_toko | hari, nama_toko, urutan |
 | Master SKU | `Produk` | kode_sku, nama_sku, divisi (= principal), harga | new_material (nama lengkap), sub_brand, kategori, channel (GT/MT), status_aktif (YA/TIDAK), kode_principal & barcode (info, diabaikan) |
