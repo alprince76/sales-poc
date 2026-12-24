@@ -32,7 +32,7 @@ export interface GrupPo {
   tanggal: ISODate;
   items: ItemPO[];
   total: number;
-  /** Tidak bisa disubmit (faktur overdue tertahan). */
+  /** Tidak bisa disubmit. Faktur overdue tidak lagi menolak (hanya peringatan), jadi saat ini selalu null. */
   ditolak: string | null;
   /** GT: lewat limit kredit / toko diblokir → PO ditandai berpotensi tidak release. */
   tidakRelease: boolean;
@@ -203,6 +203,7 @@ export function bacaFilePo(ws: XLSX.WorkSheet, ctx: KonteksPo): HasilPo {
     const kredit = ctx.channel === 'GT' ? cekKredit(outlet, ctx.outstanding?.(g.kode_toko) ?? 0, v.total) : null;
     const nTertahan = ctx.channel === 'GT' ? (ctx.tertahan?.(g.kode_toko, g.tanggal).length ?? 0) : 0;
     const peringatan: string[] = [];
+    if (nTertahan) peringatan.push(`${nTertahan} faktur overdue berstatus Partially Paid / Tidak Bayar (PO tetap disubmit)`);
     if (kredit?.peringatan) peringatan.push(kredit.peringatan);
     const sudahPo = !!ctx.sudahPo?.(g.kode_toko, g.tanggal);
     if (sudahPo) peringatan.push('Toko ini sudah punya PO di tanggal yang sama');
@@ -214,7 +215,7 @@ export function bacaFilePo(ws: XLSX.WorkSheet, ctx: KonteksPo): HasilPo {
       tanggal: g.tanggal,
       items: v.items,
       total: v.total,
-      ditolak: nTertahan ? `${nTertahan} faktur overdue berstatus Partially Paid / Tidak Bayar` : null,
+      ditolak: null,
       tidakRelease: !!kredit?.peringatan,
       sudahPo,
       peringatan,

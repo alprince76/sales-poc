@@ -188,7 +188,7 @@ function POStep({ kodeToko, onNext, onGo }: { kodeToko: string; onNext: () => vo
   const toast = useToast();
   const d = useDetailToko(kodeToko, D);
   const outlet = masterIdx.get(kodeToko);
-  // Validasi overdue: faktur overdue berstatus Partially Paid / Tidak Bayar di Collection menahan Submit PO.
+  // Faktur overdue berstatus Partially Paid / Tidak Bayar di Collection: peringatan saja, PO tetap bisa disubmit.
   const tertahan = fakturOverdueTertahan(d.overdue, aktivitas.penagihan.filter((p) => p.kode_toko === kodeToko && p.tanggal === D && p.kode_salesman === sales));
   const aktifProduk = useMemo(() => produk.filter((p) => p.status_aktif !== false), [produk]);
   const byKode = useMemo(() => new Map(produk.map((p) => [p.kode_sku, p])), [produk]);
@@ -218,7 +218,6 @@ function POStep({ kodeToko, onNext, onGo }: { kodeToko: string; onNext: () => vo
   };
 
   const kirim = () => {
-    if (tertahan.length > 0) return;
     const po = submitPO({
       id: newId(),
       kode_toko: kodeToko,
@@ -262,11 +261,11 @@ function POStep({ kodeToko, onNext, onGo }: { kodeToko: string; onNext: () => vo
       {v.kredit.peringatan && <BlokirBanner sisaLimit={v.kredit.sisaLimit !== null && v.total > v.kredit.sisaLimit ? v.kredit.sisaLimit : null} />}
       {outlet?.tipe_bayar !== 'TUNAI' && outlet?.limit_kredit !== undefined && <KreditCard limit={outlet.limit_kredit} outstanding={d.totalOutstanding} totalPO={v.total} />}
       {tertahan.length > 0 && (
-        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+        <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <div className="flex items-start gap-2 font-semibold">
-            <AlertTriangle size={16} className="mt-0.5 shrink-0" /> PO tidak bisa disubmit: {tertahan.length} faktur overdue berstatus Partially Paid / Tidak Bayar
+            <AlertTriangle size={16} className="mt-0.5 shrink-0" /> Ada {tertahan.length} faktur overdue berstatus Partially Paid / Tidak Bayar. PO tetap bisa disubmit.
           </div>
-          <p className="mt-1 text-xs">Selesaikan tagihan (Paid) atau ubah ke Janji Bayar di Collection.</p>
+          <p className="mt-1 text-xs">Sebaiknya tagih dulu atau perbarui status penagihannya di Collection.</p>
           <ul className="mt-1.5 space-y-0.5 font-mono text-xs">
             {tertahan.map((no) => (
               <li key={no}>{no}</li>
@@ -402,12 +401,12 @@ function POStep({ kodeToko, onNext, onGo }: { kodeToko: string; onNext: () => vo
         <Button variant="ghost" size="lg" className="px-3" onClick={lewati}>
           Lewati
         </Button>
-        <Button size="lg" disabled={!v.bolehSubmit || tertahan.length > 0} onClick={() => setKonfirmasi(true)}>
+        <Button size="lg" disabled={!v.bolehSubmit} onClick={() => setKonfirmasi(true)}>
           <PackagePlus size={18} /> Submit
         </Button>
       </ActionBar>
 
-      <KonfirmasiPO open={konfirmasi} onClose={() => setKonfirmasi(false)} items={v.items} total={v.total} peringatan={v.kredit.peringatan} catatan={v.catatanItem} onSubmit={kirim} />
+      <KonfirmasiPO open={konfirmasi} onClose={() => setKonfirmasi(false)} items={v.items} total={v.total} peringatan={[tertahan.length ? `${tertahan.length} faktur overdue berstatus Partially Paid / Tidak Bayar.` : null, v.kredit.peringatan].filter(Boolean).join(' ') || null} catatan={v.catatanItem} onSubmit={kirim} />
     </>
   );
 }

@@ -40,16 +40,23 @@ export function lastOrder(
   return last ? { tanggal: last, nilai: perTanggal.get(last)! } : null;
 }
 
-export type TipeMT = 'MTI' | 'MTKA' | 'MTIGT' | 'LAIN';
-export const LABEL_TIPE_MT: Record<TipeMT, string> = { MTI: 'MTI', MTKA: 'MTKA', MTIGT: 'MTI-GT', LAIN: 'Belum diisi' };
+export type TipeMT = 'MTICP' | 'MTKA' | 'MMKA' | 'MTIDC' | 'LAIN';
+export const LABEL_TIPE_MT: Record<TipeMT, string> = { MTICP: 'MTI-CP', MTKA: 'MTKA', MMKA: 'MMKA', MTIDC: 'MTI-DC', LAIN: 'Belum diisi' };
+/** Urutan channel MT di filter & Performance. */
+export const DAFTAR_TIPE_MT: readonly TipeMT[] = ['MTICP', 'MTKA', 'MMKA', 'MTIDC'];
 
-/** Tipe outlet MT dari kolom tipe_outlet ("mt-ka", "MT KA" → MTKA; "MTI GT" → MTI-GT). Isi lain (mis. Minimarket) = LAIN. */
+/**
+ * Channel MT dari kolom tipe_outlet. Nama lama tetap diterima: MTI → MTI-CP, MTI-GT → MTI-DC.
+ * "mt-ka" / "MT KA" → MTKA. Isi lain (mis. Minimarket) = LAIN.
+ */
 export function tipeMT(tipeOutlet: string | null | undefined): TipeMT {
   const t = String(tipeOutlet ?? '').toUpperCase().replace(/[^A-Z]/g, '');
-  return t === 'MTI' || t === 'MTKA' || t === 'MTIGT' ? t : 'LAIN';
+  if (t === 'MTI' || t === 'MTICP') return 'MTICP';
+  if (t === 'MTIGT' || t === 'MTIDC') return 'MTIDC';
+  return t === 'MTKA' || t === 'MMKA' ? t : 'LAIN';
 }
 
-/** Tipe per toko MT. Toko bisa punya beberapa baris (satu per salesman): baris yang terisi MTI/MTKA/MTI-GT dipakai. */
+/** Tipe per toko MT. Toko bisa punya beberapa baris (satu per salesman): baris yang terisi channel MT dipakai. */
 export function indexTipeMT(master: readonly Pick<MasterToko, 'kode_toko' | 'channel' | 'tipe_outlet'>[]): Map<string, TipeMT> {
   const out = new Map<string, TipeMT>();
   for (const m of master) {

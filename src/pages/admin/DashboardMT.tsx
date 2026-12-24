@@ -1,4 +1,4 @@
-import { AlertOctagon, ListChecks, ShoppingCart, Store, Target } from 'lucide-react';
+import { AlertOctagon, ChevronDown, ListChecks, ShoppingCart, Store, Target } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as XLSX from 'xlsx';
@@ -10,7 +10,8 @@ import { normKode } from '../../lib/billing';
 import { addDays, formatBulan, geserBulan, todayJakarta, type ISODate } from '../../lib/dates';
 import { formatRupiah } from '../../lib/format';
 import { daftarSkuMSL, indexTransaksi, teksTerakhirOrder, type SkuMSL } from '../../lib/msl';
-import { indexTipeMT, LABEL_TIPE_MT, type TipeMT } from '../../lib/outlet';
+import { DAFTAR_TIPE_MT, indexTipeMT, LABEL_TIPE_MT, type TipeMT } from '../../lib/outlet';
+import { bandingPrincipal, kodePrincipal } from '../../lib/principal';
 import { ringkasStoreMT, ringkasTipe, ssPerPrincipal, targetPerToko, type BarisStoreMT, type SsPrincipal } from '../../lib/ringkasMT';
 import { realisasiSs, ssPerToko, TANPA_PRINCIPAL } from '../../lib/ss';
 import { barisRealisasi, indexTargetToko } from '../../lib/target';
@@ -27,15 +28,17 @@ function tanggalAcuan(D: ISODate, bulan: string | null): ISODate {
   return akhir < hariIni ? akhir : hariIni;
 }
 
-type TokoPrincipal = { kode: string; nama: string; listed: number; belum: SkuMSL[] };
+type TokoPrincipal = { kode: string; nama: string; listed: number; belum: SkuMSL[]; sudah: SkuMSL[] };
 
-/** % SKU listed yang sudah transaksi per principal, semua toko ber-SKU listed (bukan hanya PJP). Principal → toko → SKU. */
-function AchievementPrincipal({ sku, boleh, periode, ss }: { sku: (kode: string) => readonly SkuMSL[]; boleh: (kode: string) => boolean; periode: string; ss: SsRow[] | null }) {
+/** Baris transaksi untuk nilai per principal: SS, atau item PO (RO). */
+type BarisNilai = { kode_toko: string; kode_sku: string; qty: number; nilai: number };
+
+/** % SKU listed yang sudah transaksi per principal, semua toko ber-SKU listed (bukan hanya PJP). Principal → toko → SKU. `sumber` = asal nilai Rp (SS atau PO). */
+function AchievementPrincipal({ sku, boleh, periode, ss, sumber }: { sku: (kode: string) => readonly SkuMSL[]; boleh: (kode: string) => boolean; periode: string; ss: readonly BarisNilai[]; sumber: 'SS' | 'PO' }) {
   const { mslIdx, masterIdx, produkMT } = useData();
   const namaSku = useNamaSku();
-  // SS: nilai per principal → SKU, termasuk SKU yang terjual tetapi tidak listed di toko itu.
+  // Nilai per principal → SKU, termasuk SKU yang terjual tetapi tidak listed di toko itu.
   const perSs = useMemo(() => {
-    if (!ss) return null;
     const divisi = new Map(produkMT.map((p) => [p.kode_sku, p.divisi]));
     return ssPerPrincipal(ss, { boleh: (k) => masterIdx.has(k) && boleh(k), divisi: (k) => divisi.get(k) ?? TANPA_PRINCIPAL, listed: (k) => mslIdx.get(k) });
   }, [ss, produkMT, masterIdx, boleh, mslIdx]);
@@ -55,26 +58,26 @@ function AchievementPrincipal({ sku, boleh, periode, ss }: { sku: (kode: string)
       const perToko = new Map<string, TokoPrincipal>();
       for (const s of sku(kode)) {
         if (!s.listed) continue;
-        const t = perToko.get(s.divisi) ?? { kode, nama: masterIdx.get(kode)?.nama_toko || kode, listed: 0, belum: [] };
+        const t = perToko.get(s.divisi) ?? { kode, nama: masterIdx.get(kode)?.nama_toko || kode, listed: 0, belum: [], sudah: [] };
         t.listed++;
-        if (s.warning) t.belum.push(s);
+        (s.warning ? t.belum : t.sudah).push(s);
         perToko.set(s.divisi, t);
       }
       for (const [principal, t] of perToko) m.set(principal, [...(m.get(principal) ?? []), t]);
     }
-    // Principal yang terjual di SS tetapi tidak punya SKU listed tetap tampil (listed 0).
-    for (const nama of perSs?.keys() ?? []) if (!m.has(nama)) m.set(nama, []);
+    // Principal yang terjual tetapi tidak punya SKU listed tetap tampil (listed 0).
+    for (const nama of perSs.keys()) if (!m.has(nama)) m.set(nama, []);
     return [...m]
       .map(([nama, toko]) => {
         const listed = toko.reduce((a, t) => a + t.listed, 0);
         const aktif = listed - toko.reduce((a, t) => a + t.belum.length, 0);
-        return { nama, toko, listed, aktif, ss: perSs?.get(nama) ?? null };
+        return { nama, kode: kodePrincipal(nama), toko, listed, aktif, ss: perSs.get(nama) ?? null };
       })
-      // Principal ber-SKU listed dulu (persen tertinggi di atas), lalu yang hanya ada di SS.
-      .sort((a, b) => Number(!a.listed) - Number(!b.listed) || b.aktif / (b.listed || 1) - a.aktif / (a.listed || 1) || (b.ss?.nilai ?? 0) - (a.ss?.nilai ?? 0) || a.nama.localeCompare(b.nama));
+      // Urut kode principal; principal tanpa kode di bawah, urut nama.
+      .sort((a, b) => bandingPrincipal(a.nama, b.nama));
   }, [mslIdx, masterIdx, sku, boleh, perSs]);
   const persen = (aktif: number, listed: number) => (listed ? Math.round((aktif / listed) * 100) : 0);
-  const kolom = perSs ? 'grid-cols-[minmax(0,11rem)_1fr_9rem_12rem]' : 'grid-cols-[minmax(0,11rem)_1fr_9rem]';
+  const kolom = 'grid-cols-[minmax(0,13rem)_1fr_9rem_12rem]';
   const rasio = (t: TokoPrincipal) => (t.listed - t.belum.length) / t.listed;
   const dipilih = daftar.find((p) => p.nama === pilih);
   const toko = dipilih ? [...dipilih.toko].sort((a, b) => rasio(a) - rasio(b) || a.nama.localeCompare(b.nama)) : [];
@@ -84,7 +87,7 @@ function AchievementPrincipal({ sku, boleh, periode, ss }: { sku: (kode: string)
       <h2 className="font-semibold text-slate-900">Achievement Principal · {periode}</h2>
       <p className="text-sm text-slate-500">
         SKU listed yang sudah transaksi di semua toko dengan SKU listed (tidak hanya toko PJP). Klik principal, lalu klik toko untuk melihat SKU yang belum transaksi.
-        {perSs && ' Kolom SS: nilai penjualan principal bulan ini, termasuk SKU yang terjual tetapi tidak listed di toko itu (tidak masuk persen).'}
+        {` Kolom ${sumber}: nilai ${sumber === 'SS' ? 'penjualan' : 'PO'} principal bulan ini, termasuk SKU yang tidak listed di toko itu (tidak masuk persen). Urut berdasarkan kode principal.`}
       </p>
       {belumTerdaftar.length > 0 && (
         <p className="mt-1 text-sm text-amber-700">
@@ -95,7 +98,7 @@ function AchievementPrincipal({ sku, boleh, periode, ss }: { sku: (kode: string)
         </p>
       )}
       {daftar.length === 0 ? (
-        <p className="mt-4 text-sm text-slate-500">Belum ada SKU listed{perSs ? ' maupun penjualan SS' : ''}.</p>
+        <p className="mt-4 text-sm text-slate-500">Belum ada SKU listed maupun {sumber === 'SS' ? 'penjualan SS' : 'PO'}.</p>
       ) : (
         <ul className="mt-3 max-h-80 overflow-auto">
           {daftar.map((p) => (
@@ -109,7 +112,10 @@ function AchievementPrincipal({ sku, boleh, periode, ss }: { sku: (kode: string)
                 }}
                 className={`grid w-full ${kolom} items-center gap-3 rounded-lg px-2 py-2 text-left text-sm hover:bg-slate-50 ${p.nama === pilih ? 'bg-brand-50' : ''}`}
               >
-                <span className="truncate font-medium text-slate-800">{p.nama}</span>
+                <span className="truncate font-medium text-slate-800">
+                  {p.kode && <span className="font-mono text-xs text-slate-500">{`${p.kode} · `}</span>}
+                  {p.nama}
+                </span>
                 {p.listed ? <ProgressBar value={p.aktif} max={p.listed} tone="green" /> : <span className="text-xs text-slate-400">Tidak ada SKU listed</span>}
                 <span className="text-right text-xs tabular text-slate-600">
                   {p.listed ? (
@@ -120,23 +126,21 @@ function AchievementPrincipal({ sku, boleh, periode, ss }: { sku: (kode: string)
                     '–'
                   )}
                 </span>
-                {perSs && (
-                  <span className="text-right text-xs tabular text-slate-600">
-                    {p.ss ? (
-                      <>
-                        <b className="text-sm text-slate-900">{formatRupiah(p.ss.nilai)}</b> · {p.ss.toko} toko
-                      </>
-                    ) : (
-                      <span className="text-slate-400">Tidak ada SS</span>
-                    )}
-                  </span>
-                )}
+                <span className="text-right text-xs tabular text-slate-600">
+                  {p.ss ? (
+                    <>
+                      <b className="text-sm text-slate-900">{formatRupiah(p.ss.nilai)}</b> · {p.ss.toko} toko
+                    </>
+                  ) : (
+                    <span className="text-slate-400">Tidak ada {sumber}</span>
+                  )}
+                </span>
               </button>
             </li>
           ))}
         </ul>
       )}
-      {dipilih && perSs && <RincianSsPrincipal nama={dipilih.nama} ss={dipilih.ss} namaSku={namaSku} />}
+      {dipilih && <RincianSsPrincipal nama={dipilih.nama} ss={dipilih.ss} namaSku={namaSku} sumber={sumber} />}
       {dipilih && dipilih.toko.length > 0 && (
         <div className="mt-4 border-t border-slate-100 pt-3">
           <h3 className="text-sm font-semibold text-slate-900">{dipilih.nama} per toko</h3>
@@ -158,21 +162,12 @@ function AchievementPrincipal({ sku, boleh, periode, ss }: { sku: (kode: string)
                     <b className="text-sm text-slate-900">{persen(t.listed - t.belum.length, t.listed)}%</b> · {t.listed - t.belum.length}/{t.listed} SKU
                   </span>
                 </button>
-                {t.kode === buka &&
-                  (t.belum.length ? (
-                    <ul className="mb-2 ml-4 mt-1 space-y-1 border-l-2 border-red-200 pl-3">
-                      {t.belum.map((s) => (
-                        <li key={s.kode_sku} className="text-sm">
-                          <span className="text-slate-800">{s.nama_sku}</span>
-                          <span className="ml-2 text-xs text-slate-500">
-                            {s.kode_sku} · {teksTerakhirOrder(s)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="mb-2 ml-4 mt-1 text-sm text-slate-500">Semua SKU sudah transaksi.</p>
-                  ))}
+                {t.kode === buka && (
+                  <div className="mb-2 ml-4 mt-1 space-y-2">
+                    <DaftarSkuToko judul={`Belum transaksi (${t.belum.length})`} sku={t.belum} tone="red" kosong="Semua SKU sudah transaksi." />
+                    <DaftarSkuToko judul={`Sudah transaksi (${t.sudah.length})`} sku={t.sudah} tone="green" kosong="Belum ada SKU yang transaksi." />
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -182,18 +177,42 @@ function AchievementPrincipal({ sku, boleh, periode, ss }: { sku: (kode: string)
   );
 }
 
-/** SKU principal yang terjual di SS; SKU yang tidak listed di toko penjualnya ditandai. */
-function RincianSsPrincipal({ nama, ss, namaSku }: { nama: string; ss: SsPrincipal | null; namaSku: (k: string) => string }) {
+function DaftarSkuToko({ judul, sku, tone, kosong }: { judul: string; sku: readonly SkuMSL[]; tone: 'red' | 'green'; kosong: string }) {
+  return (
+    <div className={cn('border-l-2 pl-3', tone === 'red' ? 'border-red-200' : 'border-emerald-200')}>
+      <div className={cn('text-xs font-semibold', tone === 'red' ? 'text-red-700' : 'text-emerald-700')}>{judul}</div>
+      {sku.length ? (
+        <ul className="mt-0.5 space-y-1">
+          {sku.map((s) => (
+            <li key={s.kode_sku} className="text-sm">
+              <span className="text-slate-800">{s.nama_sku}</span>
+              <span className="ml-2 text-xs text-slate-500">
+                {s.kode_sku} · {teksTerakhirOrder(s)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-slate-500">{kosong}</p>
+      )}
+    </div>
+  );
+}
+
+/** SKU principal yang terjual (SS) / di-PO (RO); SKU yang tidak listed di toko itu ditandai. */
+function RincianSsPrincipal({ nama, ss, namaSku, sumber }: { nama: string; ss: SsPrincipal | null; namaSku: (k: string) => string; sumber: 'SS' | 'PO' }) {
   return (
     <div className="mt-4 border-t border-slate-100 pt-3">
-      <h3 className="text-sm font-semibold text-slate-900">{nama} di SS</h3>
+      <h3 className="text-sm font-semibold text-slate-900">
+        {nama} di {sumber}
+      </h3>
       {!ss ? (
-        <p className="text-sm text-slate-500">Tidak ada penjualan SS untuk principal ini di periode ini.</p>
+        <p className="text-sm text-slate-500">Tidak ada {sumber === 'SS' ? 'penjualan SS' : 'PO'} untuk principal ini di periode ini.</p>
       ) : (
         <>
           <p className="text-xs text-slate-500">
             {formatRupiah(ss.nilai)} di {ss.toko} toko · {ss.sku.length} SKU
-            {ss.nilaiTidakListed !== 0 && ` · ${formatRupiah(ss.nilaiTidakListed)} dari SKU yang tidak listed di toko penjualnya`}
+            {ss.nilaiTidakListed !== 0 && ` · ${formatRupiah(ss.nilaiTidakListed)} dari SKU yang tidak listed di toko itu`}
           </p>
           <ul className="mt-2 max-h-72 divide-y divide-slate-100 overflow-auto">
             {ss.sku.map((s) => (
@@ -296,8 +315,16 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
     return { tabel, performa: ringkas(tokoMT) };
   }, [ss, aktivitas.po, raw.targettoko, data.pjp, masterIdx, tipeToko, tokoMT, channelToko, sku, bulan, bulanan, D, awalan]);
 
-  // Baris SS yang sama dengan dasar compliance: sebulan (bulanan) atau tanggal 1 s.d. tanggal terpilih (harian).
-  const ssPeriode = useMemo(() => (ss ? ss.filter((r) => bulanan || r.tanggal <= D) : null), [ss, bulanan, D]);
+  // Nilai per principal: sebulan (bulanan) atau tanggal 1 s.d. tanggal terpilih (harian). SS, atau item PO MT (RO).
+  const nilaiPrincipal = useMemo<BarisNilai[]>(
+    () =>
+      ss
+        ? ss.filter((r) => bulanan || r.tanggal <= D)
+        : aktivitas.po
+            .filter((x) => x.tanggal.startsWith(bulan) && (bulanan || x.tanggal <= D))
+            .flatMap((x) => x.items.map((i) => ({ kode_toko: normKode(x.kode_toko), kode_sku: i.kode_sku, qty: i.qty, nilai: i.subtotal }))),
+    [ss, aktivitas.po, bulan, bulanan, D],
+  );
   const tidakCocok = useMemo(() => targetSales.tidakCocok(bulan), [targetSales, bulan]);
   const cocokTipe = useCallback((kode: string) => !tipe || (tipeToko.get(kode) ?? 'LAIN') === tipe, [tipe, tipeToko]);
   const bolehPrincipal = useCallback((kode: string) => tokoMT.has(kode) && cocokTipe(kode), [tokoMT, cocokTipe]);
@@ -310,26 +337,30 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
   const q = cari.trim().toLowerCase();
   const tampil = rows.filter((x) => !q || x.nama_toko.toLowerCase().includes(q) || x.kode_toko.toLowerCase().includes(q));
   const adaLain = semua.performa.some((x) => x.tipe === 'LAIN');
-  const pilihan: TipeMT[] = ['MTI', 'MTKA', 'MTIGT', ...(adaLain ? (['LAIN'] as const) : [])];
+  const pilihan: TipeMT[] = [...DAFTAR_TIPE_MT, ...(adaLain ? (['LAIN'] as const) : [])];
+  const [bukaSku, setBukaSku] = useState('');
 
   const topSku = useMemo(() => {
-    const m = new Map<string, { nama: string; principal: string; toko: number }>();
+    const m = new Map<string, { nama: string; principal: string; toko: { kode: string; nama: string }[] }>();
     for (const t of semua.tabel)
       if (cocokTipe(t.kode_toko))
         for (const s of sku(t.kode_toko))
           if (s.warning) {
-            const e = m.get(s.kode_sku) ?? { nama: s.nama_sku, principal: s.divisi, toko: 0 };
-            e.toko++;
+            const e = m.get(s.kode_sku) ?? { nama: s.nama_sku, principal: s.divisi, toko: [] };
+            e.toko.push({ kode: t.kode_toko, nama: t.nama_toko });
             m.set(s.kode_sku, e);
           }
-    return [...m].map(([kode, v]) => ({ kode, ...v })).sort((a, b) => b.toko - a.toko || a.nama.localeCompare(b.nama)).slice(0, 8);
+    return [...m]
+      .map(([kode, v]) => ({ kode, ...v, toko: v.toko.sort((a, b) => a.nama.localeCompare(b.nama)) }))
+      .sort((a, b) => b.toko.length - a.toko.length || a.nama.localeCompare(b.nama))
+      .slice(0, 8);
   }, [semua.tabel, cocokTipe, sku]);
 
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium text-slate-600">Tipe outlet</span>
-        <Segmented label="Tipe outlet" value={tipe} onChange={setTipe} options={[{ value: '', label: 'Semua' }, ...pilihan.map((t) => ({ value: t, label: LABEL_TIPE_MT[t] }))]} />
+        <span className="text-sm font-medium text-slate-600">Channel</span>
+        <Segmented label="Channel" value={tipe} onChange={setTipe} options={[{ value: '', label: 'Semua' }, ...pilihan.map((t) => ({ value: t, label: LABEL_TIPE_MT[t] }))]} />
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <SummaryCard label={ss ? 'Toko aktif' : 'Toko order'} icon={<Store size={12} />} value={ss ? tokoTransaksi : `${tokoTransaksi}/${rows.length}`} accent="green" hint={ss ? 'Toko dengan transaksi SS' : 'Toko PJP dengan PO'} />
@@ -346,7 +377,7 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
         </p>
       )}
       <Performance rows={semua.performa} pilihan={pilihan} tipe={tipe} p={p} />
-      <AchievementPrincipal sku={sku} boleh={bolehPrincipal} periode={p.label} ss={ssPeriode} />
+      <AchievementPrincipal sku={sku} boleh={bolehPrincipal} periode={p.label} ss={nilaiPrincipal} sumber={ss ? 'SS' : 'PO'} />
 
       <div className="mt-5 grid gap-5 2xl:grid-cols-[1fr_380px]">
         <Card className="min-w-0 overflow-hidden">
@@ -365,7 +396,7 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
             head={
               <tr>
                 <th>Toko</th>
-                <th>Tipe</th>
+                <th>Channel</th>
                 <th>SKU Listed compliance</th>
                 <th className="text-right">SKU belum transaksi</th>
                 <th>Target sales</th>
@@ -404,22 +435,36 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
 
         <Card className="p-4 2xl:self-start">
           <h2 className="font-semibold text-slate-900">SKU paling banyak belum transaksi</h2>
-          <p className="text-sm text-slate-500">Jumlah toko di tabel Per Store dengan warning</p>
+          <p className="text-sm text-slate-500">Jumlah toko di tabel Per Store dengan warning. Klik jumlah toko untuk melihat tokonya.</p>
           {topSku.length === 0 ? (
             <p className="mt-4 text-sm text-slate-500">Tidak ada SKU warning.</p>
           ) : (
             <ul className="mt-4 space-y-2.5">
               {topSku.map((x) => (
-                <li key={x.kode} className="flex items-start justify-between gap-3 text-sm">
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium text-slate-800">{x.nama}</span>
-                    <span className="text-xs text-slate-500">
-                      {x.kode} · {x.principal}
+                <li key={x.kode} className="text-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium text-slate-800">{x.nama}</span>
+                      <span className="text-xs text-slate-500">
+                        {x.kode} · {x.principal}
+                      </span>
                     </span>
-                  </span>
-                  <Badge tone="red" dot={false}>
-                    {x.toko} toko
-                  </Badge>
+                    <button type="button" aria-expanded={bukaSku === x.kode} onClick={() => setBukaSku(bukaSku === x.kode ? '' : x.kode)} className="shrink-0 rounded-full hover:opacity-80">
+                      <Badge tone="red" dot={false}>
+                        {x.toko.length} toko <ChevronDown size={12} className={cn('inline transition-transform', bukaSku === x.kode && 'rotate-180')} aria-hidden />
+                      </Badge>
+                    </button>
+                  </div>
+                  {bukaSku === x.kode && (
+                    <ul className="mt-1.5 max-h-60 space-y-0.5 overflow-auto border-l-2 border-red-200 pl-3" aria-label={`Toko belum transaksi ${x.nama}`}>
+                      {x.toko.map((t) => (
+                        <li key={t.kode} className="text-xs">
+                          <span className="text-slate-800">{t.nama}</span>
+                          <span className="ml-1.5 text-slate-500">{t.kode}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </li>
               ))}
             </ul>
@@ -430,13 +475,13 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
   );
 }
 
-/** Performance per tipe outlet (semua toko di Store MT, bukan hanya PJP). */
+/** Performance per channel (semua toko di Store MT, bukan hanya PJP). */
 function Performance({ rows, pilihan, tipe, p }: { rows: BarisStoreMT[]; pilihan: TipeMT[]; tipe: '' | TipeMT; p: PeriodeDashboard }) {
   return (
     <Card className="mt-5 p-4">
-      <h2 className="font-semibold text-slate-900">Performance per tipe outlet · {p.label}</h2>
+      <h2 className="font-semibold text-slate-900">Performance per channel · {p.label}</h2>
       <p className="text-sm text-slate-500">Semua toko di Data Store MT (tidak hanya PJP).{p.mode === 'hari' && ' Target dihitung dari tanggal 1 sampai tanggal terpilih.'}</p>
-      <div className={cn('mt-3 grid gap-3 md:grid-cols-2', pilihan.length > 3 ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}>
+      <div className={cn('mt-3 grid gap-3 md:grid-cols-2', pilihan.length > 4 ? 'xl:grid-cols-5' : 'xl:grid-cols-4')}>
         {pilihan
           .filter((t) => !tipe || t === tipe)
           .map((t) => {

@@ -125,15 +125,15 @@ describe('target', () => {
 });
 
 describe('dashboard MT', () => {
-  it('tipe outlet: MTI / MTKA / MTI-GT, variasi penulisan, selain itu belum diisi', () => {
-    expect(['MTI', 'mt-ka', 'MT KA', 'MTI-GT', 'mti gt', 'MTIGT', 'Minimarket', '', undefined].map(tipeMT)).toEqual(['MTI', 'MTKA', 'MTKA', 'MTIGT', 'MTIGT', 'MTIGT', 'LAIN', 'LAIN', 'LAIN']);
+  it('channel: MTI-CP / MTKA / MMKA / MTI-DC (nama lama MTI & MTI-GT diterima), variasi penulisan, selain itu belum diisi', () => {
+    expect(['MTI', 'MTI-CP', 'mt-ka', 'MT KA', 'MMKA', 'mm-ka', 'MTI-GT', 'mti gt', 'MTI-DC', 'Minimarket', '', undefined].map(tipeMT)).toEqual(['MTICP', 'MTICP', 'MTKA', 'MTKA', 'MMKA', 'MMKA', 'MTIDC', 'MTIDC', 'MTIDC', 'LAIN', 'LAIN', 'LAIN']);
     const m = (tipe_outlet?: string, channel = 'MT') => ({ kode_toko: 'M1', channel, tipe_outlet });
-    expect(indexTipeMT([m('MTI'), m('')]).get('M1')).toBe('MTI');
+    expect(indexTipeMT([m('MTI'), m('')]).get('M1')).toBe('MTICP');
     expect(indexTipeMT([m('MTI', 'GT')]).size).toBe(0);
   });
   it('toko yang dipegang beberapa SR dihitung sekali', () => {
     const sku = [{ listed: true, warning: 'BELUM_PERNAH' }, { listed: true, warning: null }, { listed: false, warning: null }] as SkuMSL[];
-    const rows = ringkasStoreMT({ toko: ['M1', 'M1', 'M1', 'M2'], nama: (k) => k, tipe: () => 'MTI', sku: (k) => (k === 'M1' ? sku : []), transaksi: new Map([['M1', { nilai: 10, jumlah: 1 }]]), target: new Map() });
+    const rows = ringkasStoreMT({ toko: ['M1', 'M1', 'M1', 'M2'], nama: (k) => k, tipe: () => 'MTICP', sku: (k) => (k === 'M1' ? sku : []), transaksi: new Map([['M1', { nilai: 10, jumlah: 1 }]]), target: new Map() });
     expect(rows.map((r) => r.kode_toko)).toEqual(['M1', 'M2']);
     expect(ringkasTipe(rows)).toMatchObject({ toko: 2, listed: 2, aktif: 1, persen: 50, target: { persen: null } });
     expect(ringkasTipe([]).persen).toBeNull();

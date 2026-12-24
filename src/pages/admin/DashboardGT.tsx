@@ -550,8 +550,11 @@ function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
     const kelBulan = kelompok(sampai);
     const daftar = [...salesmen.filter((s) => s.channel === 'GT'), ...(kel.has(TANPA_SALES) || kelBulan.has(TANPA_SALES) ? [{ kode: TANPA_SALES, nama: 'Tanpa salesman' }] : [])];
     return daftar.map((s) => {
-      const toko = ssPerToko(kel.get(s.kode) ?? []);
-      return { kode: s.kode, nama: s.nama, toko: toko.map((t) => ({ ...t, nama_toko: masterIdx.get(t.kode_toko)?.nama_toko ?? t.kode_toko })), nilai: toko.reduce((a, t) => a + t.nilai, 0), sku: new Set((kel.get(s.kode) ?? []).map((r) => r.kode_sku)).size, ...ringkasSs(kel.get(s.kode) ?? [], produkMap, 'GT'), ecBulan: ringkasSs(kelBulan.get(s.kode) ?? [], produkMap, 'GT').ec };
+      const baris = kel.get(s.kode) ?? [];
+      const toko = ssPerToko(baris);
+      const perToko = new Map<string, SsRow[]>();
+      for (const r of baris) perToko.set(r.kode_toko, [...(perToko.get(r.kode_toko) ?? []), r]);
+      return { kode: s.kode, nama: s.nama, toko: toko.map((t) => ({ ...t, ...ringkasSs(perToko.get(t.kode_toko) ?? [], produkMap, 'GT'), nama_toko: masterIdx.get(t.kode_toko)?.nama_toko ?? t.kode_toko })), nilai: toko.reduce((a, t) => a + t.nilai, 0), sku: new Set((kel.get(s.kode) ?? []).map((r) => r.kode_sku)).size, ...ringkasSs(kel.get(s.kode) ?? [], produkMap, 'GT'), ecBulan: ringkasSs(kelBulan.get(s.kode) ?? [], produkMap, 'GT').ec };
     });
   }, [periode, sampai, salesToko, salesmen, masterIdx, produkMap]);
   // Kartu: semua EC (termasuk toko tanpa salesman) ÷ HK ÷ jumlah salesman GT.
@@ -619,12 +622,15 @@ function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
                       <DaftarToko
                         rows={r.toko}
                         judul={`Toko ${r.nama} · ${p.label}`}
-                        onExport={(fmt, t) => void ekspor(fmt, `ss-toko-${r.kode || 'tanpa-salesman'}-${p.awalan}`, t.map((x) => ({ kode_toko: x.kode_toko, nama_toko: x.nama_toko, sku: x.sku, qty: x.qty, nilai_ss: x.nilai })))}
+                        onExport={(fmt, t) => void ekspor(fmt, `ss-toko-${r.kode || 'tanpa-salesman'}-${p.awalan}`, t.map((x) => ({ kode_toko: x.kode_toko, nama_toko: x.nama_toko, ec: x.ec, sku: x.sku, item: x.item, item_ec: x.ec ? Number((x.item / x.ec).toFixed(2)) : 0, qty: x.qty, nilai_ss: x.nilai })))}
                         head={
                           <tr>
                             <th>Kode toko</th>
                             <th>Nama toko</th>
+                            <th className="text-right">EC</th>
                             <th className="text-right">SKU</th>
+                            <th className="text-right">Item</th>
+                            <th className="text-right">Item/EC</th>
                             <th className="text-right">Qty (Pcs)</th>
                             <th className="text-right">Nilai SS</th>
                           </tr>
@@ -633,7 +639,10 @@ function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
                           <tr key={t.kode_toko}>
                             <td className="font-mono text-xs text-slate-600">{t.kode_toko}</td>
                             <td className="font-medium text-slate-900">{t.nama_toko}</td>
+                            <td className={cn('text-right font-semibold tabular', t.ec ? 'text-emerald-700' : 'text-slate-400')}>{t.ec}</td>
                             <td className="text-right tabular">{t.sku}</td>
+                            <td className="text-right tabular">{t.item}</td>
+                            <td className="text-right tabular">{formatDesimal2(t.ec ? t.item / t.ec : 0)}</td>
                             <td className="text-right tabular">{t.qty.toLocaleString('id-ID')}</td>
                             <td className="whitespace-nowrap text-right font-semibold tabular">{formatRupiah(t.nilai)}</td>
                           </tr>

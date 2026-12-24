@@ -119,14 +119,15 @@ describe('upload PO MT banyak toko', () => {
     expect(h.error.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('pilihAwal: toko yang sudah punya PO di tanggal sama dan toko ditolak tidak tercentang', () => {
+  it('pilihAwal: toko yang sudah punya PO di tanggal sama tidak tercentang; toko dengan faktur overdue tetap tercentang', () => {
     const h = bacaFilePo(ws([['kode_toko', 'kode_sku', 'qty'], ['A01329', '114608', 1], ['A00001', '122121', 1]]), mtCtx);
     const pilih = pilihAwal(h.grup);
     expect(h.grup.find((g) => g.kode_toko === 'A01329')!.sudahPo).toBe(true);
     expect([...pilih]).toEqual(['A00001|2026-11-17']);
     const gt = bacaFilePo(ws([['kode_toko', 'kode_sku', 'qty'], ['A00001', '122121', 100]]), { ...ctx, sudahPo: () => false, tertahan: () => ['F1'] });
-    expect(gt.grup[0].ditolak).not.toBeNull();
-    expect(pilihAwal(gt.grup).has(kunciGrup(gt.grup[0]))).toBe(false);
+    // Faktur overdue tidak lagi menolak: tetap tercentang, hanya peringatan.
+    expect(gt.grup[0].ditolak).toBeNull();
+    expect(pilihAwal(gt.grup).has(kunciGrup(gt.grup[0]))).toBe(true);
   });
 
   it('template MT banyak toko punya kolom kode_toko dan bisa di-upload balik', () => {
@@ -204,12 +205,15 @@ describe('template GT banyak toko: kolom kode_toko + Daftar Toko', () => {
 });
 
 describe('upload PO GT: faktur overdue tertahan', () => {
-  it('toko dengan faktur tertahan ditolak; MT tidak memeriksa', () => {
+  it('toko dengan faktur tertahan tetap bisa disubmit, dengan peringatan; MT tidak memeriksa', () => {
     const rows = [['kode_toko', 'kode_sku', 'qty'], ['A01329', '114608', 3]];
     const c: KonteksPo = { ...ctx, sudahPo: () => false, tertahan: () => ['F1'] };
     const h = bacaFilePo(ws(rows), c);
-    expect(h.grup[0].ditolak).toContain('faktur overdue');
-    expect(pilihAwal(h.grup).size).toBe(0);
-    expect(bacaFilePo(ws(rows), { ...c, channel: 'MT' }).grup[0].ditolak).toBeNull();
+    expect(h.grup[0].ditolak).toBeNull();
+    expect(h.grup[0].peringatan.join()).toMatch(/1 faktur overdue/);
+    expect(pilihAwal(h.grup).size).toBe(1);
+    const mt = bacaFilePo(ws(rows), { ...c, channel: 'MT' }).grup[0];
+    expect(mt.ditolak).toBeNull();
+    expect(mt.peringatan.join()).not.toMatch(/overdue/);
   });
 });
