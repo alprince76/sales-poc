@@ -9,3 +9,8 @@ export function formatRupiah(n: number): string {
 
 /** Selalu 2 angka di belakang koma, mis. 7,99 / 8,00. */
 export const formatDesimal2 = (n: number): string => n.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Tarif PPN efektif (12% × DPP 11/12). Nilai SS / PO dianggap sudah termasuk PPN. */
+export const PPN = 0.11;
+/** Nilai exclude PPN dari nilai yang sudah termasuk PPN. */
+export const tanpaPpn = (n: number) => n / (1 + PPN);

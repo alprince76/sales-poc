@@ -8,7 +8,7 @@ import { TombolUploadSs } from '../../components/UploadSsSheet';
 import { Badge, Card, cn, EmptyState, Input, ProgressBar, Segmented, SummaryCard } from '../../components/ui';
 import { normKode } from '../../lib/billing';
 import { addDays, formatBulan, geserBulan, todayJakarta, type ISODate } from '../../lib/dates';
-import { formatRupiah } from '../../lib/format';
+import { formatRupiah, tanpaPpn } from '../../lib/format';
 import { daftarSkuMSL, indexTransaksi, teksTerakhirOrder, type SkuMSL } from '../../lib/msl';
 import { DAFTAR_TIPE_MT, indexTipeMT, LABEL_TIPE_MT, type TipeMT } from '../../lib/outlet';
 import { bandingPrincipal, kodePrincipal } from '../../lib/principal';
@@ -362,11 +362,12 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
         <span className="text-sm font-medium text-slate-600">Channel</span>
         <Segmented label="Channel" value={tipe} onChange={setTipe} options={[{ value: '', label: 'Semua' }, ...pilihan.map((t) => ({ value: t, label: LABEL_TIPE_MT[t] }))]} />
       </div>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <SummaryCard label={ss ? 'Toko aktif' : 'Toko order'} icon={<Store size={12} />} value={ss ? tokoTransaksi : `${tokoTransaksi}/${rows.length}`} accent="green" hint={ss ? 'Toko dengan transaksi SS' : 'Toko PJP dengan PO'} />
         <SummaryCard label="SKU Listed compliance" icon={<ListChecks size={12} />} value={r.persen === null ? '–' : `${r.persen}%`} hint={`${r.aktif}/${r.listed} SKU listed aktif`} />
         <SummaryCard label="SKU belum transaksi" icon={<AlertOctagon size={12} />} value={r.listed - r.aktif} accent={r.listed - r.aktif ? 'red' : undefined} hint={`Listed, belum transaksi di ${formatBulan(bulan)}`} />
         <SummaryCard label={ss ? 'Nilai SS' : 'Nilai PO'} icon={<ShoppingCart size={12} />} value={formatRupiah(nilai)} accent="brand" hint={ss ? p.label : `${rows.reduce((a, x) => a + x.jumlah, 0)} PO`} />
+        <SummaryCard label={ss ? 'Nilai SS excl. PPN' : 'Nilai PO excl. PPN'} icon={<ShoppingCart size={12} />} value={formatRupiah(tanpaPpn(nilai))} accent="brand" hint={`${ss ? 'Nilai SS' : 'Nilai PO'} ÷ 1,11 (PPN 11%)`} />
         <SummaryCard label="Target sales" icon={<Target size={12} />} value={targetSemua.persen === null ? '–' : `${targetSemua.persen}%`} hint={targetSemua.persen === null ? 'Belum ada target toko' : `Target ${formatRupiah(targetSemua.target)}`} />
       </div>
 

@@ -11,7 +11,7 @@ import { ringkasPenagihan } from '../../lib/collection';
 import { batasHk, ecPerHk, hariKerja, type EcHk } from '../../lib/hariKerja';
 import { ekspor, type FormatEkspor } from '../../lib/csv';
 import { formatTanggal, type ISODate } from '../../lib/dates';
-import { formatDesimal2, formatRupiah } from '../../lib/format';
+import { formatDesimal2, formatRupiah, tanpaPpn } from '../../lib/format';
 import { formatQty, itemMemenuhiMoq, kunciEc, ringkasPO, type ProdukLengkap } from '../../lib/order';
 import { indexRiwayat, rincianToko, type BarisToko, type IndexRiwayat, type PrincipalOrderLama } from '../../lib/rincianToko';
 import { bandingPrincipal } from '../../lib/principal';
@@ -188,6 +188,7 @@ function RealOrder({ p }: { p: PeriodeDashboard }) {
         <SummaryCard label="ITEM/EC" value={formatDesimal2(ec ? item / ec : 0)} accent="brand" />
         <KartuEcHk x={ecPerHk(rows.reduce((a, r) => a + (ecBulan.get(r.kode) ?? 0), 0), hk, rows.length)} />
         <SummaryCard label="TOTAL NILAI PO" icon={<ShoppingCart size={12} />} value={formatRupiah(jml((r) => r.nilai))} accent="brand" />
+        <SummaryCard label="NILAI PO EXCL. PPN" icon={<ShoppingCart size={12} />} value={formatRupiah(tanpaPpn(jml((r) => r.nilai)))} accent="brand" hint="Total nilai PO ÷ 1,11 (PPN 11%)" />
         <KartuTarget t={gabungan} />
       </div>
 
@@ -600,6 +601,7 @@ function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
     <>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <SummaryCard label="Nilai SS" icon={<ShoppingCart size={12} />} value={formatRupiah(periode.reduce((a, r) => a + r.nilai, 0))} accent="brand" hint={p.label} />
+        <SummaryCard label="Nilai SS excl. PPN" icon={<ShoppingCart size={12} />} value={formatRupiah(tanpaPpn(periode.reduce((a, r) => a + r.nilai, 0)))} accent="brand" hint="Nilai SS ÷ 1,11 (PPN 11%)" />
         <KartuTarget t={gabungan} />
         <SummaryCard label="TOTAL EC" icon={<Users size={12} />} value={ec} accent="brand" hint="Toko dengan penjualan SS per tanggal" />
         <SummaryCard label="TOTAL ITEM" icon={<Layers size={12} />} value={item} accent="brand" hint="SKU memenuhi MOQ" />

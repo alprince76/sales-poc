@@ -67,3 +67,11 @@ describe('rincian SS per toko (GT)', () => {
     expect(r[0].sku[0]).toEqual({ kode_sku: 'B', qty: 0, nilai: 0, item: 1 });
   });
 });
+
+describe('exclude PPN', () => {
+  it('nilai ÷ 1,11', async () => {
+    const { tanpaPpn, formatRupiah } = await import('./format');
+    expect(formatRupiah(tanpaPpn(398_931_394))).toBe('Rp 359.397.652');
+    expect(tanpaPpn(0)).toBe(0);
+  });
+});
