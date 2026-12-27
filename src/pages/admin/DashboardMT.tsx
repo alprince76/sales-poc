@@ -8,7 +8,8 @@ import { TombolUploadSs } from '../../components/UploadSsSheet';
 import { Badge, Card, cn, EmptyState, Input, ProgressBar, Segmented, SummaryCard } from '../../components/ui';
 import { normKode } from '../../lib/billing';
 import { addDays, formatBulan, geserBulan, todayJakarta, type ISODate } from '../../lib/dates';
-import { formatRupiah, tanpaPpn } from '../../lib/format';
+import { formatRupiah } from '../../lib/format';
+import { ketExclPpn, nilaiExclPpn } from '../../lib/ppn';
 import { daftarSkuMSL, indexTransaksi, teksTerakhirOrder, type SkuMSL } from '../../lib/msl';
 import { DAFTAR_TIPE_MT, indexTipeMT, LABEL_TIPE_MT, type TipeMT } from '../../lib/outlet';
 import { bandingPrincipal, kodePrincipal } from '../../lib/principal';
@@ -269,7 +270,7 @@ export function DashboardMTPage() {
 
 /** Isi dashboard; `ss` null = RO (PO salesman). */
 function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
-  const { raw, data, salesmen, aktivitas, produkMT, mslIdx, trxIdx: trxRO, masterIdx, channelToko, targetSales } = useData();
+  const { raw, data, salesmen, aktivitas, produkMT, mslIdx, trxIdx: trxRO, masterIdx, channelToko, targetSales, hargaExclMT } = useData();
   const [tipe, setTipe] = useState<'' | TipeMT>('');
   const [cari, setCari] = useState('');
   const { mode, D, bulan, awalan } = p;
@@ -333,6 +334,14 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
   const r = ringkasTipe(rows);
   const targetSemua = ringkasTipe(performa).target;
   const nilai = rows.reduce((a, x) => a + x.nilai, 0);
+  // Nilai excl. PPN: transaksi toko di tabel Per Store (periode & filter channel yang sama dengan kartu Nilai).
+  const tokoTabel = new Set(rows.map((x) => x.kode_toko));
+  const exclPpn = nilaiExclPpn(
+    ss
+      ? ss.filter((r) => r.tanggal.startsWith(awalan) && tokoTabel.has(r.kode_toko))
+      : aktivitas.po.filter((x) => x.tanggal.startsWith(awalan) && tokoTabel.has(normKode(x.kode_toko))).flatMap((x) => x.items.map((i) => ({ kode_sku: i.kode_sku, qty: i.qty, nilai: i.subtotal }))),
+    hargaExclMT,
+  );
   const tokoTransaksi = rows.filter((x) => x.jumlah > 0).length;
   const q = cari.trim().toLowerCase();
   const tampil = rows.filter((x) => !q || x.nama_toko.toLowerCase().includes(q) || x.kode_toko.toLowerCase().includes(q));
@@ -367,7 +376,7 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
         <SummaryCard label="SKU Listed compliance" icon={<ListChecks size={12} />} value={r.persen === null ? '–' : `${r.persen}%`} hint={`${r.aktif}/${r.listed} SKU listed aktif`} />
         <SummaryCard label="SKU belum transaksi" icon={<AlertOctagon size={12} />} value={r.listed - r.aktif} accent={r.listed - r.aktif ? 'red' : undefined} hint={`Listed, belum transaksi di ${formatBulan(bulan)}`} />
         <SummaryCard label={ss ? 'Nilai SS' : 'Nilai PO'} icon={<ShoppingCart size={12} />} value={formatRupiah(nilai)} accent="brand" hint={ss ? p.label : `${rows.reduce((a, x) => a + x.jumlah, 0)} PO`} />
-        <SummaryCard label={ss ? 'Nilai SS excl. PPN' : 'Nilai PO excl. PPN'} icon={<ShoppingCart size={12} />} value={formatRupiah(tanpaPpn(nilai))} accent="brand" hint={`${ss ? 'Nilai SS' : 'Nilai PO'} ÷ 1,11 (PPN 11%)`} />
+        <SummaryCard label={ss ? 'Nilai SS excl. PPN' : 'Nilai PO excl. PPN'} icon={<ShoppingCart size={12} />} value={formatRupiah(exclPpn.nilai)} accent="brand" hint={ketExclPpn(exclPpn, hargaExclMT.size > 0, ss ? 'Nilai SS' : 'Nilai PO')} />
         <SummaryCard label="Target sales" icon={<Target size={12} />} value={targetSemua.persen === null ? '–' : `${targetSemua.persen}%`} hint={targetSemua.persen === null ? 'Belum ada target toko' : `Target ${formatRupiah(targetSemua.target)}`} />
       </div>
 

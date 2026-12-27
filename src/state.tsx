@@ -11,6 +11,7 @@ import { bolehSimpanLokal, PESAN_PUTUS, PUTUS_SETELAH, tulisAman } from './lib/s
 import { daftarSalesman } from './lib/salesman';
 import { addDays, todayJakarta } from './lib/dates';
 import { gabungProduk, indexAvgOrder, type ProdukLengkap } from './lib/order';
+import { indexHargaExcl } from './lib/ppn';
 import { bacaDataSet, bacaWorkbook, SEMUA_TIPE, type TipeData } from './lib/parse';
 import { ambilData, ambilMeta, bandingVersi, hapusData, RemoteError, simpanData, ubahBaris as ubahBarisServer, type MetaServer, type OpBaris } from './lib/remote';
 import { terapkan } from './lib/jenisData';
@@ -99,9 +100,9 @@ interface Meta {
 export const INTERVAL_SINKRON = 60_000;
 
 const semua = <V,>(v: V) => Object.fromEntries(SEMUA_TIPE.map((t) => [t, v])) as Record<TipeData, V>;
-const EMPTY_DATA: DataSet = { master: [], rovi: [], pjp: [], produk: [], rules: [], histori: [], msl: [], price: [], avgorder: [], target: [], targetgt: [], targettoko: [] };
+const EMPTY_DATA: DataSet = { master: [], rovi: [], pjp: [], produk: [], rules: [], histori: [], msl: [], price: [], priceexcl: [], avgorder: [], target: [], targetgt: [], targettoko: [] };
 /** Jenis data yang tidak ada di file contoh: langsung kosong, tanpa mengunduh file contoh. */
-const TANPA_CONTOH: ReadonlySet<TipeData> = new Set<TipeData>(['avgorder', 'target', 'targetgt', 'targettoko']);
+const TANPA_CONTOH: ReadonlySet<TipeData> = new Set<TipeData>(['priceexcl', 'avgorder', 'target', 'targetgt', 'targettoko']);
 const dataContoh = (tipe: readonly TipeData[]): Promise<DataSet> => (tipe.every((t) => TANPA_CONTOH.has(t)) ? Promise.resolve(EMPTY_DATA) : fetchDummy());
 const EMPTY_AKT: Aktivitas = { penagihan: [], stok: [], po: [], kunjungan: [], retur: [], resetprogres: [] };
 const metaKosong = (): Meta => ({ sumber: semua<Sumber>('dummy'), updatedAt: semua<string | null>(null), version: semua<number | null>(null) });
@@ -155,7 +156,7 @@ async function fetchDummy(): Promise<DataSet> {
   const res = await fetch(DUMMY_URL);
   if (!res.ok) throw new Error(`Gagal memuat data dummy (${res.status})`);
   const p = bacaDataSet(bacaWorkbook(new Uint8Array(await res.arrayBuffer())));
-  return { master: p.master.valid, rovi: p.rovi.valid, pjp: p.pjp.valid, produk: p.produk.valid, rules: p.rules.valid, histori: p.histori.valid, msl: p.msl.valid, price: p.price.valid, avgorder: p.avgorder.valid, target: p.target.valid, targetgt: p.targetgt.valid, targettoko: p.targettoko.valid };
+  return { master: p.master.valid, rovi: p.rovi.valid, pjp: p.pjp.valid, produk: p.produk.valid, rules: p.rules.valid, histori: p.histori.valid, msl: p.msl.valid, price: p.price.valid, priceexcl: p.priceexcl.valid, avgorder: p.avgorder.valid, target: p.target.valid, targetgt: p.targetgt.valid, targettoko: p.targettoko.valid };
 }
 
 export function newId(): string {
@@ -198,6 +199,9 @@ interface Ctx {
   produk: ProdukLengkap[];
   /** Produk dengan harga MT (Price List MT → Master SKU). */
   produkMT: ProdukLengkap[];
+  /** Harga excl. PPN per SKU (Price List Exclude PPN), per channel. Kosong = belum di-upload. */
+  hargaExclGT: Map<string, number>;
+  hargaExclMT: Map<string, number>;
   salesmen: { kode: string; nama: string; channel: Channel }[];
   /** Channel per kode toko (default GT). */
   channelToko: (kodeToko: string) => Channel;
@@ -856,6 +860,8 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
       masterIdx: indexMaster(data.master),
       produk: gabungProduk(data.produk, data.rules, data.price, 'GT'),
       produkMT: gabungProduk(data.produk, data.rules, data.price, 'MT'),
+      hargaExclGT: indexHargaExcl(data.priceexcl, 'GT'),
+      hargaExclMT: indexHargaExcl(data.priceexcl, 'MT'),
       // Lingkup akun: hanya SR yang boleh dilihat (akun sales = dirinya sendiri).
       salesmen: [...seen]
         .filter(([kode]) => !lingkupKey || lingkupKey.split('|').includes(kode))

@@ -119,11 +119,13 @@ export function ringkasUpload(
     };
   }
 
-  if (tipe === 'price') {
+  if (tipe === 'price' || tipe === 'priceexcl') {
+    const rows = data[tipe];
+    const nama = tipe === 'price' ? 'Price List' : 'Price List excl. PPN';
     const produkKode = new Set(data.produk.map((p) => normKode(p.kode_sku)));
-    const asing = [...new Set(data.price.filter((r) => !produkKode.has(normKode(r.kode_sku))).map((r) => r.kode_sku))];
-    if (data.produk.length && asing.length) warning.push(`${asing.length} SKU di Price List tidak ada di Master SKU: ${contoh(asing)}`);
-    const ch = (c?: string) => data.price.filter((r) => (r.channel ?? '') === c).length.toLocaleString('id-ID');
+    const asing = [...new Set(rows.filter((r) => !produkKode.has(normKode(r.kode_sku))).map((r) => r.kode_sku))];
+    if (data.produk.length && asing.length) warning.push(`${asing.length} SKU di ${nama} tidak ada di Master SKU: ${contoh(asing)}`);
+    const ch = (c?: string) => rows.filter((r) => (r.channel ?? '') === c).length.toLocaleString('id-ID');
     return {
       baris: [
         { label: 'Harga GT', nilai: ch('GT') },

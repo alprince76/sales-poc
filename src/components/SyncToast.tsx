@@ -12,6 +12,7 @@ const NAMA: Record<TipeData, string> = {
   histori: 'Historical order',
   msl: 'SKU listed MT',
   price: 'Price list',
+  priceexcl: 'Price list excl. PPN',
   avgorder: 'Avg order MT',
   target: 'Target sales MT',
   targetgt: 'Target sales GT',

@@ -32,6 +32,7 @@ export const JENIS_DATA: JenisData[] = [
   { id: 'target-sales-gt', tipe: 'targetgt', nama: 'Data Target Sales GT', menu: 'Target Sales GT', desc: 'Target rupiah per salesman GT per principal per bulan' },
   { id: 'histori-gt', tipe: 'histori', nama: 'Data Historical Order Outlet GT', menu: 'Historical Order GT', desc: 'Pembelian toko per SKU (suggested order, last order, SKU Listed)' },
   { id: 'price', tipe: 'price', nama: 'Price List', menu: 'Price List', desc: 'Harga per SKU per channel (GT/MT; kosong = semua). Menggantikan harga Master SKU' },
+  { id: 'price-excl-ppn', tipe: 'priceexcl', nama: 'Price List Exclude PPN', menu: 'Price List excl. PPN', desc: 'Harga per SKU sebelum PPN (per pcs), per channel (GT/MT; kosong = semua). Dipakai kartu Nilai excl. PPN' },
 ];
 
 export const jenisById = (id: string | undefined) => JENIS_DATA.find((j) => j.id === id);
@@ -60,6 +61,7 @@ export function kunciBaris(tipe: TipeData, r: Record<string, unknown>): string |
     case 'rules':
       return k(r.kode_sku);
     case 'price':
+    case 'priceexcl':
       return `${k(r.kode_sku)}|${String(r.channel ?? '').toUpperCase()}`;
     case 'msl':
     case 'avgorder':
@@ -89,6 +91,7 @@ export function cekDuplikat(tipe: TipeData, rows: Record<string, unknown>[], bar
     produk: 'Kode SKU',
     rules: 'Kode SKU',
     price: 'Kombinasi SKU + channel',
+    priceexcl: 'Kombinasi SKU + channel',
     msl: 'Kombinasi toko + SKU',
     avgorder: 'Kombinasi toko + SKU',
     target: 'Kombinasi group + SKU + periode',

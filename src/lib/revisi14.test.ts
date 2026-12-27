@@ -75,3 +75,39 @@ describe('exclude PPN', () => {
     expect(tanpaPpn(0)).toBe(0);
   });
 });
+
+describe('price list exclude PPN', () => {
+  it('parse: channel dinormalisasi, duplikat SKU+channel ditolak', async () => {
+    const XLSX = await import('xlsx');
+    const { parseSheet } = await import('./parse');
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['kode_sku', 'harga_excl_ppn', 'channel'],
+      ['A', 9000, 'gt'],
+      ['A', 9100, ''],
+      ['A', 9200, 'GT'],
+      ['B', 'Rp 4.500', 'MT'],
+    ]);
+    const h = parseSheet('priceexcl', ws);
+    expect(h.valid).toEqual([
+      { kode_sku: 'A', harga: 9000, channel: 'GT' },
+      { kode_sku: 'A', harga: 9100 },
+      { kode_sku: 'B', harga: 4500, channel: 'MT' },
+    ]);
+    expect(h.error).toHaveLength(1);
+  });
+  it('indexHargaExcl: harga channel menang atas harga umum', async () => {
+    const { indexHargaExcl } = await import('./ppn');
+    const rows = [{ kode_sku: 'a', harga: 100 }, { kode_sku: 'A', harga: 90, channel: 'GT' }, { kode_sku: 'B', harga: 50, channel: 'MT' }];
+    expect([...indexHargaExcl(rows, 'GT')]).toEqual([['A', 90]]);
+    expect(indexHargaExcl(rows, 'MT')).toEqual(new Map([['A', 100], ['B', 50]]));
+  });
+  it('nilaiExclPpn: qty × harga, cadangan ÷ 1,11, retur mengurangi, hitung SKU tanpa harga', async () => {
+    const { nilaiExclPpn, ketExclPpn } = await import('./ppn');
+    const harga = new Map([['A', 100]]);
+    const x = nilaiExclPpn([{ kode_sku: 'A', qty: 3, nilai: 333 }, { kode_sku: 'A', qty: -1, nilai: -111 }, { kode_sku: 'B', qty: 1, nilai: 111 }, { kode_sku: 'b', qty: 1, nilai: 111 }], harga);
+    expect(x).toEqual({ nilai: 400, tanpaHarga: 1 });
+    expect(ketExclPpn(x, true, 'Nilai SS')).toBe('1 SKU belum ada di price list excl. PPN (÷ 1,11)');
+    expect(ketExclPpn({ nilai: 0, tanpaHarga: 0 }, true, 'Nilai SS')).toBe('Qty × harga excl. PPN');
+    expect(ketExclPpn(x, false, 'Nilai SS')).toBe('Nilai SS ÷ 1,11 (price list excl. PPN belum di-upload)');
+  });
+});

@@ -10,7 +10,7 @@ import { normKode } from './billing';
 import type { AvgOrder, TargetGT, TargetSales, TargetToko, DataSet, Faktur, HistoriSales, Kunjungan, MasterToko, MslListing, OrderRule, PriceList, Produk } from './types';
 
 export type TipeData = keyof DataSet;
-export const SEMUA_TIPE: TipeData[] = ['master', 'rovi', 'pjp', 'produk', 'rules', 'histori', 'msl', 'price', 'avgorder', 'target', 'targetgt', 'targettoko'];
+export const SEMUA_TIPE: TipeData[] = ['master', 'rovi', 'pjp', 'produk', 'rules', 'histori', 'msl', 'price', 'priceexcl', 'avgorder', 'target', 'targetgt', 'targettoko'];
 
 type JenisKolom = 'string' | 'date' | 'int' | 'bool' | 'bulan';
 interface Kolom {
@@ -118,6 +118,14 @@ export const SKEMA: Record<TipeData, { sheet: string; kolom: Kolom[] }> = {
     kolom: [
       { nama: 'kode_sku', jenis: 'string', wajib: true, alias: ['sku', 'kode_material', 'material'] },
       { nama: 'harga', jenis: 'int', wajib: true, alias: ['price', 'harga_jual'] },
+      { nama: 'channel', jenis: 'string', wajib: false },
+    ],
+  },
+  priceexcl: {
+    sheet: 'Price_List_Excl_PPN',
+    kolom: [
+      { nama: 'kode_sku', jenis: 'string', wajib: true, alias: ['sku', 'kode_material', 'material'] },
+      { nama: 'harga', jenis: 'int', wajib: true, alias: ['harga_excl_ppn', 'harga_excl', 'harga_exclude_ppn', 'dpp', 'price', 'price_excl_ppn'] },
       { nama: 'channel', jenis: 'string', wajib: false },
     ],
   },
@@ -438,7 +446,7 @@ function parseRows<T>(tipe: TipeData, header: unknown[], rows: Rows, peta?: Peta
     if ('kode_toko' in obj) obj.kode_toko = normKode(obj.kode_toko as string);
     if ('kode_salesman' in obj) obj.kode_salesman = normKode(obj.kode_salesman as string);
     if ('kode_sku' in obj) obj.kode_sku = normKode(obj.kode_sku as string);
-    if (tipe === 'price' && 'channel' in obj) {
+    if ((tipe === 'price' || tipe === 'priceexcl') && 'channel' in obj) {
       const ch = pilihan(obj.channel, CHANNEL);
       if (ch) obj.channel = ch;
       else if (SEMUA_CHANNEL.includes(String(obj.channel).trim().toUpperCase())) delete obj.channel;
@@ -468,7 +476,7 @@ function parseRows<T>(tipe: TipeData, header: unknown[], rows: Rows, peta?: Peta
       alasan.push('Kelipatan minimal 1');
     if (tipe === 'rules' && !alasan.length && obj.isi_karton !== undefined && (obj.isi_karton as number) < 1)
       alasan.push('Isi karton minimal 1');
-    if (tipe === 'price' && !alasan.length) {
+    if ((tipe === 'price' || tipe === 'priceexcl') && !alasan.length) {
       const key = `${obj.kode_sku}|${obj.channel ?? ''}`;
       if (seenFaktur.has(key)) alasan.push(`SKU ${obj.kode_sku} untuk channel ${obj.channel ?? 'semua'} sudah ada di baris sebelumnya`);
       seenFaktur.add(key);
@@ -517,7 +525,7 @@ export function parseSheet(tipe: 'avgorder', ws: XLSX.WorkSheet): HasilParse<Avg
 export function parseSheet(tipe: 'target', ws: XLSX.WorkSheet): HasilParse<TargetSales>;
 export function parseSheet(tipe: 'targetgt', ws: XLSX.WorkSheet): HasilParse<TargetGT>;
 export function parseSheet(tipe: 'targettoko', ws: XLSX.WorkSheet): HasilParse<TargetToko>;
-export function parseSheet(tipe: 'price', ws: XLSX.WorkSheet): HasilParse<PriceList>;
+export function parseSheet(tipe: 'price' | 'priceexcl', ws: XLSX.WorkSheet): HasilParse<PriceList>;
 export function parseSheet(tipe: TipeData, ws: XLSX.WorkSheet, peta?: PetaKolom): HasilParse<unknown>;
 export function parseSheet(tipe: TipeData, ws: XLSX.WorkSheet, peta?: PetaKolom): HasilParse<unknown> {
   const a = analisaSheet(tipe, ws, peta);
@@ -677,6 +685,7 @@ export function bacaDataSet(wb: XLSX.WorkBook) {
     histori: opt('histori', (ws) => parseSheet('histori', ws)),
     msl: opt('msl', (ws) => parseSheet('msl', ws)),
     price: opt('price', (ws) => parseSheet('price', ws)),
+    priceexcl: opt('priceexcl', (ws) => parseSheet('priceexcl', ws)),
     avgorder: opt('avgorder', (ws) => parseSheet('avgorder', ws)),
     target: opt('target', (ws) => parseSheet('target', ws)),
     targetgt: opt('targetgt', (ws) => parseSheet('targetgt', ws)),

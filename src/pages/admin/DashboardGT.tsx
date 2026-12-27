@@ -11,7 +11,8 @@ import { ringkasPenagihan } from '../../lib/collection';
 import { batasHk, ecPerHk, hariKerja, type EcHk } from '../../lib/hariKerja';
 import { ekspor, type FormatEkspor } from '../../lib/csv';
 import { formatTanggal, type ISODate } from '../../lib/dates';
-import { formatDesimal2, formatRupiah, tanpaPpn } from '../../lib/format';
+import { formatDesimal2, formatRupiah } from '../../lib/format';
+import { ketExclPpn, nilaiExclPpn } from '../../lib/ppn';
 import { formatQty, itemMemenuhiMoq, kunciEc, ringkasPO, type ProdukLengkap } from '../../lib/order';
 import { indexRiwayat, rincianToko, type BarisToko, type IndexRiwayat, type PrincipalOrderLama } from '../../lib/rincianToko';
 import { bandingPrincipal } from '../../lib/principal';
@@ -125,7 +126,7 @@ function SelSalesman({ nama, kode, buka, onClick }: { nama: string; kode: string
 // ───────────────────────── RO ─────────────────────────
 
 function RealOrder({ p }: { p: PeriodeDashboard }) {
-  const { data, raw, channelToko, aktivitas, salesmen } = useData();
+  const { data, raw, channelToko, aktivitas, salesmen, hargaExclGT } = useData();
   const bulanan = p.mode === 'bulan';
   const hari = useRingkasanHari(p.D, !bulanan);
   const bulan = useRingkasanBulan(p.bulan, bulanan);
@@ -156,6 +157,12 @@ function RealOrder({ p }: { p: PeriodeDashboard }) {
   }, [poBulan]);
   const hk = hkBerjalan(p);
   const { gabungan, perSales } = useTargetGT(nilai, bulanTarget);
+  // Nilai excl. PPN: PO yang sama dengan kartu TOTAL NILAI PO (tanggal D, atau sebulan).
+  const exclPpn = useMemo(() => {
+    const gt = new Set(rows.map((r) => r.kode));
+    const po = aktivitas.po.filter((x) => gt.has(x.kode_salesman) && (bulanan ? x.tanggal.startsWith(bulanTarget) : x.tanggal === D));
+    return nilaiExclPpn(po.flatMap((x) => x.items.map((i) => ({ kode_sku: i.kode_sku, qty: i.qty, nilai: i.subtotal }))), hargaExclGT);
+  }, [rows, aktivitas.po, bulanan, bulanTarget, D, hargaExclGT]);
 
   const riwayat = useMemo(() => indexRiwayat(raw.histori), [raw.histori]);
 
@@ -188,7 +195,7 @@ function RealOrder({ p }: { p: PeriodeDashboard }) {
         <SummaryCard label="ITEM/EC" value={formatDesimal2(ec ? item / ec : 0)} accent="brand" />
         <KartuEcHk x={ecPerHk(rows.reduce((a, r) => a + (ecBulan.get(r.kode) ?? 0), 0), hk, rows.length)} />
         <SummaryCard label="TOTAL NILAI PO" icon={<ShoppingCart size={12} />} value={formatRupiah(jml((r) => r.nilai))} accent="brand" />
-        <SummaryCard label="NILAI PO EXCL. PPN" icon={<ShoppingCart size={12} />} value={formatRupiah(tanpaPpn(jml((r) => r.nilai)))} accent="brand" hint="Total nilai PO ÷ 1,11 (PPN 11%)" />
+        <SummaryCard label="NILAI PO EXCL. PPN" icon={<ShoppingCart size={12} />} value={formatRupiah(exclPpn.nilai)} accent="brand" hint={ketExclPpn(exclPpn, hargaExclGT.size > 0, 'Total nilai PO')} />
         <KartuTarget t={gabungan} />
       </div>
 
@@ -550,7 +557,7 @@ const TanpaHarga = () => <span className="font-normal text-amber-700">harga belu
 // ───────────────────────── SS ─────────────────────────
 
 function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
-  const { salesmen, masterIdx, produk } = useData();
+  const { salesmen, masterIdx, produk, hargaExclGT } = useData();
   const [buka, setBuka] = useState<string | null>(null);
   const [bukaToko, setBukaToko] = useState('');
   const { awalan, mode, D, bulan } = p;
@@ -563,6 +570,7 @@ function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
     };
   }, [salesmen, masterIdx]);
   const periode = useMemo(() => rows.filter((r) => r.tanggal.startsWith(awalan)), [rows, awalan]);
+  const exclPpn = useMemo(() => nilaiExclPpn(periode, hargaExclGT), [periode, hargaExclGT]);
   const sampai = useMemo(() => rows.filter((r) => mode === 'bulan' || r.tanggal <= D), [rows, mode, D]);
   const produkMap = useMemo(() => new Map(produk.map((x) => [x.kode_sku, x])), [produk]);
   const nilai = useMemo(() => nilaiGTdariSs(sampai, salesToko, (s) => produkMap.get(s)?.divisi), [sampai, salesToko, produkMap]);
@@ -601,7 +609,7 @@ function SecondarySales({ p, rows }: { p: PeriodeDashboard; rows: SsRow[] }) {
     <>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <SummaryCard label="Nilai SS" icon={<ShoppingCart size={12} />} value={formatRupiah(periode.reduce((a, r) => a + r.nilai, 0))} accent="brand" hint={p.label} />
-        <SummaryCard label="Nilai SS excl. PPN" icon={<ShoppingCart size={12} />} value={formatRupiah(tanpaPpn(periode.reduce((a, r) => a + r.nilai, 0)))} accent="brand" hint="Nilai SS ÷ 1,11 (PPN 11%)" />
+        <SummaryCard label="Nilai SS excl. PPN" icon={<ShoppingCart size={12} />} value={formatRupiah(exclPpn.nilai)} accent="brand" hint={ketExclPpn(exclPpn, hargaExclGT.size > 0, 'Nilai SS')} />
         <KartuTarget t={gabungan} />
         <SummaryCard label="TOTAL EC" icon={<Users size={12} />} value={ec} accent="brand" hint="Toko dengan penjualan SS per tanggal" />
         <SummaryCard label="TOTAL ITEM" icon={<Layers size={12} />} value={item} accent="brand" hint="SKU memenuhi MOQ" />

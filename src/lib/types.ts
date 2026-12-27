@@ -172,6 +172,8 @@ export interface DataSet {
   histori: HistoriSales[];
   msl: MslListing[];
   price: PriceList[];
+  /** Price list exclude PPN (harga per pcs sebelum PPN), dipakai kartu Nilai excl. PPN. */
+  priceexcl: PriceList[];
   avgorder: AvgOrder[];
   target: TargetSales[];
   targetgt: TargetGT[];

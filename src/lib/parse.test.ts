@@ -163,6 +163,7 @@ describe('v11: file mentah & template', () => {
       histori: [{ kode_toko: '112260', kode_sku: '124024', tanggal_po: '2026-10-01', qty: 3 }],
       msl: [{ kode_toko: 'M1', kode_sku: '124024', status_listed: true }],
       price: [{ kode_sku: '124024', harga: 1200, channel: 'MT' }],
+      priceexcl: [{ kode_sku: '124024', harga: 1081 }],
       avgorder: [{ kode_toko: 'M1', kode_sku: '124024', avg_order: 12 }],
       target: [{ customer_group: 'BORMA GROUP', kode_sku: '124024', periode: '2026-11', target_sales: 100000000 }],
       targetgt: [{ kode_salesman: '000024', divisi: 'CP PRINGLES', periode: '2026-12', target_sales: 250000000 }],

@@ -34,6 +34,7 @@ beforeAll(() => {
     histori: parsed.histori.valid,
     msl: parsed.msl.valid,
     price: parsed.price.valid,
+    priceexcl: parsed.priceexcl.valid,
     avgorder: parsed.avgorder.valid,
     target: parsed.target.valid,
     targetgt: [],
