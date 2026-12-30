@@ -15,14 +15,21 @@ import { cekJenisFile, pesanBacaFile } from '../lib/pesan';
 import { detailToko } from '../lib/billing';
 import { fakturOverdueTertahan } from '../lib/collection';
 import { bersihInfo, kunciSales, LABEL_PAYMENT, paymentDefault } from '../lib/infoPo';
-import { bacaFilePo, kunciGrup, pilihAwal, templatePo, tokoSalesman, type ChannelPo, type HasilPo } from '../lib/uploadPo';
+import { bacaFilePo, kunciGrup, pilihAwal, ringkasErrorPo, templatePo, tokoSalesman, type ChannelPo, type HasilPo } from '../lib/uploadPo';
+import { logError } from '../lib/log';
 import { useSalesSession } from '../pages/sales/session';
 import { newId, useData } from '../state';
-import { Badge, Button, cn, Sheet, useToast } from './ui';
+import { Badge, Button, cn, Input, Sheet, useToast } from './ui';
+
+/** Pratinjau hanya me-render sebagian toko (file besar bisa ribuan toko). */
+const BATAS_TAMPIL = 100;
+/** Di atas jumlah ini Submit minta konfirmasi kedua. */
+const BATAS_YAKIN = 200;
+const satuFrame = () => new Promise<void>((r) => setTimeout(r, 0));
 
 export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: boolean; onClose: () => void; channel: ChannelPo; kodeToko?: string }) {
   const { kode: sales, D } = useSalesSession();
-  const { data, produk, produkMT, aktivitas, submitPO, tandai, setQtyKeranjang, setInfoKeranjang, branchSales, masterIdx } = useData();
+  const { data, produk, produkMT, aktivitas, submitBanyakPO, setQtyKeranjang, setInfoKeranjang, branchSales, masterIdx } = useData();
   const branch = branchSales.get(kunciSales(sales));
   const toast = useToast();
   const input = useRef<HTMLInputElement>(null);
@@ -31,6 +38,11 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
   const [gagal, setGagal] = useState<string | null>(null);
   const [jalan, setJalan] = useState(false);
   const [pilih, setPilih] = useState<Set<string>>(new Set());
+  /** Sedang membaca file (file besar bisa beberapa detik). */
+  const [membaca, setMembaca] = useState<string | null>(null);
+  /** Konfirmasi kedua untuk PO sangat banyak. */
+  const [yakin, setYakin] = useState(false);
+  const [cari, setCari] = useState('');
   // Banyak toko: GT, atau MT tanpa toko yang sedang dibuka. MT dari halaman toko tetap mengisi keranjang.
   const banyak = channel === 'GT' || !kodeToko;
   const daftarProduk = channel === 'MT' ? produkMT : produk;
@@ -47,6 +59,8 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
     setHasil(null);
     setPilih(new Set());
     setGagal(null);
+    setYakin(false);
+    setCari('');
     if (input.current) input.current.value = '';
   };
   const tutup = () => {
@@ -58,6 +72,9 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
     reset();
     const salah = cekJenisFile(f.name);
     if (salah) return setGagal(`${salah.judul}. ${salah.saran}`);
+    setMembaca(f.name);
+    // Beri browser satu frame untuk menampilkan status sebelum proses berat.
+    await satuFrame();
     try {
       const wb = bacaWorkbook(new Uint8Array(await f.arrayBuffer()));
       const nama = wb.SheetNames.find((n) => n.toLowerCase() === 'po') ?? wb.SheetNames.find((n) => n.toLowerCase() !== 'petunjuk') ?? wb.SheetNames[0];
@@ -85,8 +102,11 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
       setHasil(h);
       setPilih(pilihAwal(h.grup));
     } catch (e) {
+      logError('upload-po', e, { file: f.name, ukuran: f.size, channel });
       const p = pesanBacaFile(e);
       setGagal(`${p.judul}. ${p.saran}`);
+    } finally {
+      setMembaca(null);
     }
   };
 
@@ -122,37 +142,49 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
   const semuaDipilih = bisaDipilih.length > 0 && siap.length === bisaDipilih.length;
   const dobel = banyak ? siap.filter((g) => g.sudahPo).length : 0;
 
-  const simpan = () => {
+  const simpan = async () => {
     if (!hasil || !siap.length || jalan) return;
+    if (banyak && siap.length > BATAS_YAKIN && !yakin) return setYakin(true);
     setJalan(true);
+    await satuFrame();
     try {
       if (!banyak && kodeToko) {
         for (const i of siap[0].items) setQtyKeranjang(kodeToko, i.kode_sku, i.qty);
         setInfoKeranjang(kodeToko, bersihInfo(siap[0].info));
         toast(`${siap[0].items.length} SKU masuk keranjang${hasil.error.length ? ` · ${hasil.error.length} baris dilewati` : ''}`);
       } else {
-        for (const g of siap) {
-          submitPO({
+        // Satu kali simpan untuk semua PO (bukan per toko) supaya tidak membekukan halaman.
+        const waktu = new Date().toISOString();
+        submitBanyakPO(
+          siap.map((g) => ({
             id: newId(),
             kode_toko: g.kode_toko,
             kode_salesman: sales,
             tanggal: g.tanggal,
             items: g.items,
             total: g.total,
-            status: 'TERKIRIM',
+            status: 'TERKIRIM' as const,
             ...bersihInfo(g.info),
             ...(g.tidakRelease ? { berpotensi_tidak_release: true } : {}),
-            createdAt: new Date().toISOString(),
-          });
-          if (channel === 'GT') tandai(sales, g.kode_toko, g.tanggal, 'po', 'SELESAI');
-        }
+            createdAt: waktu,
+          })),
+          { tandaiPO: channel === 'GT' },
+        );
         toast(`${siap.length} PO tersimpan · ${formatRupiah(totalSiap)}${dilewatiToko > 0 ? ` · ${dilewatiToko} toko dilewati` : ''}`);
       }
       tutup();
+    } catch (e) {
+      logError('upload-po-simpan', e, { jumlah: siap.length, channel });
+      toast('Gagal menyimpan PO. Coba lagi atau hubungi admin.', 'error');
     } finally {
       setJalan(false);
     }
   };
+
+  const ringkas = useMemo(() => (hasil ? ringkasErrorPo(hasil.error) : []), [hasil]);
+  const banyakDiLuar = hasil && hasil.totalBaris > 0 && (ringkas.find((r) => r.alasan.startsWith('Toko bukan toko Anda'))?.jumlah ?? 0) / hasil.totalBaris > 0.5;
+  const q = cari.trim().toUpperCase();
+  const grupTampil = (hasil?.grup ?? []).filter((g) => !q || g.kode_toko.includes(q) || g.nama_toko.toUpperCase().includes(q) || (g.info.po_no_sales ?? '').toUpperCase().includes(q));
 
   return (
     <Sheet
@@ -167,8 +199,19 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
                 {dobel} toko yang dicentang sudah punya PO di tanggal yang sama. Kalau disubmit, PO jadi dobel.
               </p>
             )}
-            <Button block size="lg" onClick={simpan} disabled={!siap.length || jalan}>
-              {!banyak ? `Masukkan ${siap[0]?.items.length ?? 0} SKU ke keranjang` : `Submit ${siap.length} PO · ${formatRupiah(totalSiap)}`}
+            {yakin && !jalan && (
+              <p role="alert" className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                Akan membuat {siap.length.toLocaleString('id-ID')} PO sekaligus senilai {formatRupiah(totalSiap)}. Pastikan file dan tokonya benar, lalu tekan lagi.
+              </p>
+            )}
+            <Button block size="lg" onClick={() => void simpan()} disabled={!siap.length || jalan}>
+              {jalan
+                ? 'Menyimpan…'
+                : !banyak
+                  ? `Masukkan ${siap[0]?.items.length ?? 0} SKU ke keranjang`
+                  : yakin
+                    ? `Ya, buat ${siap.length.toLocaleString('id-ID')} PO`
+                    : `Submit ${siap.length} PO · ${formatRupiah(totalSiap)}`}
             </Button>
           </>
         ) : undefined
@@ -200,6 +243,12 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
           />
         </div>
 
+        {membaca && (
+          <p role="status" className="rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600">
+            Membaca {membaca}… File besar bisa beberapa detik.
+          </p>
+        )}
+
         {gagal && (
           <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
             {gagal}
@@ -218,8 +267,27 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
 
             {hasil.error.length > 0 && (
               <div className="rounded-xl bg-red-50/70 p-3 text-xs text-slate-700">
-                <p className="font-medium text-red-800">{hasil.error.length} baris tidak ikut (perlu diperbaiki)</p>
-                <ul className="mt-1 max-h-32 space-y-0.5 overflow-auto">
+                <p className="font-medium text-red-800">{hasil.error.length.toLocaleString('id-ID')} baris tidak ikut (perlu diperbaiki)</p>
+                <ul className="mt-1 space-y-0.5" aria-label="Ringkasan error">
+                  {ringkas.slice(0, 6).map((r) => (
+                    <li key={r.alasan} className="font-medium text-slate-800">
+                      {r.alasan}: {r.jumlah.toLocaleString('id-ID')} baris
+                      {r.kode.length > 0 && (
+                        <span className="font-normal text-slate-600">
+                          {' '}
+                          di {r.kode.length.toLocaleString('id-ID')} {r.jenis === 'sku' ? 'SKU' : 'toko'} ({r.kode.slice(0, 5).join(', ')}
+                          {r.kode.length > 5 ? ', …' : ''})
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {banyakDiLuar && (
+                  <p className="mt-1.5 rounded-lg bg-amber-50 px-2 py-1.5 text-amber-900">
+                    Sebagian besar toko di file bukan toko Anda. File berisi toko salesman lain? Pastikan login dengan akun salesman pemilik toko, atau cek Store/PJP.
+                  </p>
+                )}
+                <ul className="mt-1.5 max-h-32 space-y-0.5 overflow-auto border-t border-red-100 pt-1.5">
                   {hasil.error.slice(0, 50).map((e) => (
                     <li key={e.baris}>
                       Baris {e.baris}: {e.alasan}
@@ -247,8 +315,11 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
               </label>
             )}
 
+            {hasil.grup.length > BATAS_TAMPIL && (
+              <Input value={cari} onChange={(e) => setCari(e.target.value)} placeholder="Cari kode / nama toko / PO_NO" aria-label="Cari toko di pratinjau" />
+            )}
             <ul className="space-y-2">
-              {hasil.grup.map((g) => (
+              {grupTampil.slice(0, BATAS_TAMPIL).map((g) => (
                 <li key={kunciGrup(g)} className={cn('rounded-xl border p-3', g.ditolak ? 'border-red-200 bg-red-50/40' : 'border-slate-200')}>
                   <div className="flex items-start justify-between gap-2">
                     {banyak && (
@@ -287,7 +358,13 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
                     </div>
                     <span className={cn('shrink-0 text-sm font-semibold tabular', g.ditolak ? 'text-slate-400 line-through' : 'text-slate-900')}>{formatRupiah(g.total)}</span>
                   </div>
-                  <div className="mt-1 text-xs text-slate-600">{g.items.map((i) => `${i.nama_sku} × ${i.qty}`).join(', ')}</div>
+                  <div className="mt-1 text-xs text-slate-600">
+                    {g.items
+                      .slice(0, 5)
+                      .map((i) => `${i.nama_sku} × ${i.qty}`)
+                      .join(', ')}
+                    {g.items.length > 5 && ` +${g.items.length - 5} SKU`}
+                  </div>
                   {g.ditolak && (
                     <p className="mt-1.5 flex items-start gap-1 text-xs font-medium text-red-700">
                       <AlertTriangle size={13} className="mt-px shrink-0" /> Tidak ikut disubmit: {g.ditolak}
@@ -305,6 +382,11 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
                 </li>
               ))}
             </ul>
+            {grupTampil.length > BATAS_TAMPIL && (
+              <p className="text-center text-xs text-slate-500" data-sisa-toko>
+                …dan {(grupTampil.length - BATAS_TAMPIL).toLocaleString('id-ID')} toko lain (ikut {banyak ? 'dipilih sesuai centang' : 'diproses'}). Pakai kolom cari untuk melihat toko tertentu.
+              </p>
+            )}
           </>
         )}
       </div>

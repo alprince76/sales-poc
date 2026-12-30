@@ -345,3 +345,44 @@ export function templatePo(
   }
   return wb;
 }
+
+export interface RingkasErrorPo {
+  alasan: string;
+  jumlah: number;
+  /** Kode toko/SKU unik yang terkena (untuk alasan per toko/SKU). */
+  kode: string[];
+  jenis: 'toko' | 'sku' | null;
+}
+
+const POLA_ERROR: [RegExp, string, 'toko' | 'sku'][] = [
+  [/^Toko (\S+) bukan toko Anda.*$/, 'Toko bukan toko Anda (tidak ada di coverage salesman)', 'toko'],
+  [/^Toko (\S+) tidak ada di .*$/, 'Toko tidak terdaftar', 'toko'],
+  [/^Toko "(.+)" tidak ditemukan.*$/, 'Nama toko tidak ditemukan', 'toko'],
+  [/^SKU (\S+) tidak ada di Master SKU$/, 'SKU tidak ada di Master SKU', 'sku'],
+  [/^SKU (\S+) tidak aktif$/, 'SKU tidak aktif', 'sku'],
+];
+
+/** Kelompokkan error upload PO per alasan (urut terbanyak), dengan daftar toko/SKU unik. */
+export function ringkasErrorPo(error: readonly ErrorPo[]): RingkasErrorPo[] {
+  const g = new Map<string, { jumlah: number; kode: Set<string>; jenis: 'toko' | 'sku' | null }>();
+  for (const e of error)
+    for (const a of e.alasan.split('; ')) {
+      let kunci = a.replace(/\s*\(?"[^"]*"\)?/g, '').replace(/\s+\d+\s*$/, '').trim();
+      let kode: string | null = null;
+      let jenis: 'toko' | 'sku' | null = null;
+      for (const [re, label, j] of POLA_ERROR) {
+        const m = re.exec(a);
+        if (m) {
+          kunci = label;
+          kode = m[1];
+          jenis = j;
+          break;
+        }
+      }
+      const v = g.get(kunci) ?? { jumlah: 0, kode: new Set<string>(), jenis };
+      v.jumlah++;
+      if (kode) v.kode.add(kode);
+      g.set(kunci, v);
+    }
+  return [...g].map(([alasan, v]) => ({ alasan, jumlah: v.jumlah, kode: [...v.kode], jenis: v.jenis })).sort((a, b) => b.jumlah - a.jumlah);
+}

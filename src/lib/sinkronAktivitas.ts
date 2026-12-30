@@ -142,6 +142,30 @@ export function nomorPO(semua: PurchaseOrder[], kodeSalesman: string, tanggal: s
   return `${prefix}${String(maks + 1).padStart(4, '0')}`;
 }
 
+/**
+ * Nomor PO untuk banyak PO sekaligus (upload massal): maksimum per prefix dihitung sekali lalu dinaikkan,
+ * jadi O(n) — bukan memindai semua PO untuk tiap PO baru.
+ */
+export function nomorPOBanyak(semua: readonly PurchaseOrder[], baru: readonly { kode_salesman: string; tanggal: string }[]): string[] {
+  const prefixDari = (sales: string, tanggal: string) => {
+    const [y, m] = tanggal.split('-');
+    return `PO/${y}/${m}/${normKode(sales)}-`;
+  };
+  const butuh = new Set(baru.map((p) => prefixDari(p.kode_salesman, p.tanggal)));
+  const maks = new Map<string, number>([...butuh].map((x) => [x, 0]));
+  for (const p of semua) {
+    const i = p.no_po.lastIndexOf('-');
+    const pre = p.no_po.slice(0, i + 1);
+    if (maks.has(pre)) maks.set(pre, Math.max(maks.get(pre)!, Number(p.no_po.slice(i + 1)) || 0));
+  }
+  return baru.map((p) => {
+    const pre = prefixDari(p.kode_salesman, p.tanggal);
+    const n = maks.get(pre)! + 1;
+    maks.set(pre, n);
+    return `${pre}${String(n).padStart(4, '0')}`;
+  });
+}
+
 // ── Klien API /api/aktivitas ──
 const BASE = ((import.meta.env?.VITE_API_AKT as string | undefined) ?? '/api/aktivitas').replace(/\/+$/, '');
 

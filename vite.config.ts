@@ -6,6 +6,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { handle } from './netlify/lib/handler';
 import { pilihStore } from './netlify/lib/store';
 import { handleSs, pilihSsStore } from './netlify/lib/ss';
+import { handleLog } from './netlify/lib/log';
 import { handleAktivitas, pilihAktStore } from './netlify/lib/aktivitas';
 import { handleAuth, pilihAuthStore, sesiDari } from './netlify/lib/auth';
 
@@ -19,8 +20,9 @@ function apiData(env: Record<string, string | undefined>): Plugin {
     const url = (req as IncomingMessage & { originalUrl?: string }).originalUrl ?? req.url ?? '';
     const akt = url.startsWith('/api/aktivitas');
     const ss = /^\/api\/ss(\?|$)/.test(url);
+    const log = url === '/api/log';
     const auth = /^\/api\/(auth|pengguna|peran|audit)(\/|\?|$)/.test(url);
-    if (!url.startsWith('/api/data') && !akt && !auth && !ss) return next();
+    if (!url.startsWith('/api/data') && !akt && !auth && !ss && !log) return next();
     try {
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
@@ -28,7 +30,9 @@ function apiData(env: Record<string, string | undefined>): Plugin {
       for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string' && !LEWATI.has(k)) headers.set(k, v);
       const request = new Request(`http://localhost${url}`, { method: req.method, headers, body: chunks.length ? Buffer.concat(chunks) : undefined });
       const authStore = await pilihAuthStore(env);
-      const r = auth
+      const r = log
+        ? await handleLog(request, await sesiDari(request, authStore).catch(() => null))
+        : auth
         ? await handleAuth(request, authStore)
         : ss
           ? await handleSs(request, pilihSsStore(env), pilihStore(env), await sesiDari(request, authStore))

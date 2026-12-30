@@ -11,6 +11,7 @@ import { bolehSimpanLokal, PESAN_PUTUS, PUTUS_SETELAH, tulisAman } from './lib/s
 import { daftarSalesman } from './lib/salesman';
 import { addDays, todayJakarta } from './lib/dates';
 import { gabungProduk, indexAvgOrder, type ProdukLengkap } from './lib/order';
+import { logWarn } from './lib/log';
 import { indexBranch, type InfoPo } from './lib/infoPo';
 import { indexHargaExcl } from './lib/ppn';
 import { bacaDataSet, bacaWorkbook, SEMUA_TIPE, type TipeData } from './lib/parse';
@@ -21,7 +22,7 @@ import {
   buangTerkirim,
   gabungServer,
   kirimAkt,
-  nomorPO,
+  nomorPOBanyak,
   resetAktServer,
   saringSetelah,
   semuaItem,
@@ -136,7 +137,9 @@ function lsSet(key: string, v: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(v));
     return true;
-  } catch {
+  } catch (e) {
+    // Biasanya kuota localStorage penuh (data besar); pemanggil akan membebaskan cache lalu mencoba lagi.
+    logWarn('penyimpanan', e, { kunci: key.replace(/:.*/, '') });
     return false;
   }
 }
@@ -264,6 +267,11 @@ interface Ctx {
   hapusRetur: (id: string) => void;
   simpanStok: (s: CekStok) => void;
   submitPO: (po: Omit<PurchaseOrder, 'no_po'>) => PurchaseOrder;
+  /**
+   * Banyak PO sekaligus (upload massal): satu update aktivitas, satu tulis localStorage, satu outbox.
+   * `tandaiPO`: tandai langkah PO kunjungan GT selesai untuk tiap toko.
+   */
+  submitBanyakPO: (pos: Omit<PurchaseOrder, 'no_po'>[], opsi?: { tandaiPO?: boolean }) => PurchaseOrder[];
   tandai: (sales: string, toko: string, D: string, langkah: LangkahKunjungan, hasil: HasilLangkah) => void;
   selesaikanKunjungan: (sales: string, toko: string, D: string, reason?: ReasonKunjungan) => void;
   /** Mulai hitung progres SKU Listed dari hari ini untuk salesman ini (hanya layar salesman; admin tidak terpengaruh). */
@@ -360,7 +368,8 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
                 try {
                   rows = await ambilData(t);
                   cache(t, rows);
-                } catch {
+                } catch (e) {
+                  logWarn('unduh-data', e, { tipe: t });
                   rows = null;
                   gagalUnduh.push(t);
                 }
@@ -453,8 +462,9 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
       setRaw((prev) => ({ ...prev, ...patch }) as DataSet);
       simpanMeta(nm);
       setPembaruan({ id: Date.now(), tipe: [...unduh, ...hilang] });
-    } catch {
-      /* coba lagi di siklus berikutnya */
+    } catch (e) {
+      // Coba lagi di siklus berikutnya.
+      logWarn('sinkron-data', e);
     } finally {
       sinkronJalan.current = false;
     }
@@ -712,7 +722,10 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
         }
         while (outboxRef.current.length) {
           const kirim = outboxRef.current.slice(0, 500);
+          const mulai = Date.now();
           await kirimAkt(kirim);
+          const lama = Date.now() - mulai;
+          if (lama > 10_000) logWarn('sinkron-lambat', `Kirim ${kirim.length} aktivitas ${Math.round(lama / 1000)} detik`, { jumlah: kirim.length, ms: lama });
           setOutbox(buangTerkirim(outboxRef.current, kirim));
         }
         simpanSinkAkt({ ...s, terakhir: new Date().toISOString() });
@@ -721,8 +734,9 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
           await tarikRealisasi().then(simpanRealisasi, () => undefined);
         }
       } while (aktLagi.current);
-    } catch {
-      /* offline / server bermasalah → tetap di outbox, dicoba lagi nanti */
+    } catch (e) {
+      // Offline / server bermasalah → tetap di outbox, dicoba lagi nanti.
+      logWarn('sinkron-aktivitas', e, { antrean: outboxRef.current.length });
     } finally {
       aktJalan.current = false;
     }
@@ -823,14 +837,21 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
       })),
     [updateAkt],
   );
-  const submitPO = useCallback<Ctx['submitPO']>(
-    (po) => {
-      const created: PurchaseOrder = { ...po, no_po: nomorPO(aktRef.current.po, po.kode_salesman, po.tanggal) };
-      updateAkt((a) => ({ ...a, po: [...a.po, created] }));
+  const submitBanyakPO = useCallback<Ctx['submitBanyakPO']>(
+    (pos, opsi) => {
+      if (!pos.length) return [];
+      const nomor = nomorPOBanyak(aktRef.current.po, pos);
+      const created: PurchaseOrder[] = pos.map((po, i) => ({ ...po, no_po: nomor[i] }));
+      updateAkt((a) => {
+        let kunjungan = a.kunjungan;
+        if (opsi?.tandaiPO) for (const p of created) kunjungan = tandaiLangkah(kunjungan, p.kode_salesman, p.kode_toko, p.tanggal, 'po', 'SELESAI');
+        return { ...a, po: [...a.po, ...created], kunjungan };
+      });
       return created;
     },
     [updateAkt],
   );
+  const submitPO = useCallback<Ctx['submitPO']>((po) => submitBanyakPO([po])[0], [submitBanyakPO]);
   const tandai = useCallback<Ctx['tandai']>(
     (sales, toko, D, langkah, hasil) => updateAkt((a) => ({ ...a, kunjungan: tandaiLangkah(a.kunjungan, sales, toko, D, langkah, hasil) })),
     [updateAkt],
@@ -943,6 +964,7 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     hapusRetur,
     simpanStok,
     submitPO,
+    submitBanyakPO,
     tandai,
     selesaikanKunjungan,
     resetProgres,

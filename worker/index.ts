@@ -5,6 +5,7 @@
 import { handleAktivitas, pilihAktStore } from '../netlify/lib/aktivitas';
 import { handleAuth, pilihAuthStore, sesiDari } from '../netlify/lib/auth';
 import { handle } from '../netlify/lib/handler';
+import { handleLog } from '../netlify/lib/log';
 import { handleSs, pilihSsStore } from '../netlify/lib/ss';
 import { pilihStore } from '../netlify/lib/store';
 
@@ -24,12 +25,18 @@ export default {
     const auth = /^\/api\/(auth|pengguna|peran|audit)(\/|$)/.test(path);
     const data = /^\/api\/data(\/|$)/.test(path);
     const ss = path === '/api/ss';
-    if (!akt && !auth && !data && !ss) return env.ASSETS.fetch(req);
+    const log = path === '/api/log';
+    if (!akt && !auth && !data && !ss && !log) return env.ASSETS.fetch(req);
     try {
       const vars = env as unknown as Record<string, string | undefined>;
       const siap = pilihAuthStore(vars);
       // Inisialisasi (dipakai bersama semua request) tetap selesai walau request pertamanya diputus klien.
       ctx.waitUntil(siap.catch(() => undefined));
+      if (log) {
+        // Sesi opsional: error di halaman login / saat database bermasalah tetap tercatat.
+        const sesi = await siap.then((s) => sesiDari(req, s)).catch(() => null);
+        return await handleLog(req, sesi);
+      }
       const authStore = await siap;
       if (auth) return await handleAuth(req, authStore);
       const sesi = await sesiDari(req, authStore);
