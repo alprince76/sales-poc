@@ -311,9 +311,11 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
     const ringkas = (toko: Iterable<string>) =>
       ringkasStoreMT({ toko, nama: (k) => masterIdx.get(k)?.nama_toko ?? k, tipe: (k) => tipeToko.get(k) ?? 'LAIN', sku, transaksi, target });
     const pjp = data.pjp.filter((x) => x.tanggal_kunjungan.startsWith(awalan)).map((x) => normKode(x.kode_toko)).filter((k) => tokoMT.has(k));
-    // Tabel: toko PJP periode ini. SS tidak terikat PJP: semua toko yang punya transaksi ikut.
-    const tabel = ringkas(ss ? [...pjp, ...[...transaksi.keys()].filter((k) => channelToko(k) === 'MT')] : pjp);
-    return { tabel, performa: ringkas(tokoMT) };
+    // Tabel: toko PJP periode ini + toko yang bertransaksi di periode ini walau di luar PJP (Non Route):
+    // SS semua toko MT; RO toko MT yang dipegang salesman dalam lingkup (PO upload sering ke toko non-PJP).
+    const luarPjp = [...transaksi.keys()].filter((k) => (ss ? channelToko(k) === 'MT' : tokoMT.has(k)));
+    const tabel = ringkas([...pjp, ...luarPjp]);
+    return { tabel, performa: ringkas(tokoMT), pjp: new Set(pjp) };
   }, [ss, aktivitas.po, raw.targettoko, data.pjp, masterIdx, tipeToko, tokoMT, channelToko, sku, bulan, bulanan, D, awalan]);
 
   // Nilai per principal: sebulan (bulanan) atau tanggal 1 s.d. tanggal terpilih (harian). SS, atau item PO MT (RO).
@@ -359,7 +361,7 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
         <Segmented label="Channel" value={tipe} onChange={setTipe} options={[{ value: '', label: 'Semua' }, ...pilihan.map((t) => ({ value: t, label: LABEL_TIPE_MT[t] }))]} />
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <SummaryCard label={ss ? 'Toko aktif' : 'Toko order'} icon={<Store size={12} />} value={ss ? tokoTransaksi : `${tokoTransaksi}/${rows.length}`} accent="green" hint={ss ? 'Toko dengan transaksi SS' : 'Toko PJP dengan PO'} />
+        <SummaryCard label={ss ? 'Toko aktif' : 'Toko order'} icon={<Store size={12} />} value={ss ? tokoTransaksi : `${tokoTransaksi}/${rows.length}`} accent="green" hint={ss ? 'Toko dengan transaksi SS' : 'Ber-PO / PJP + Non Route'} />
         <SummaryCard label="SKU Listed compliance" icon={<ListChecks size={12} />} value={r.persen === null ? '–' : `${r.persen}%`} hint={`${r.aktif}/${r.listed} SKU listed aktif`} />
         <SummaryCard label="SKU belum transaksi" icon={<AlertOctagon size={12} />} value={r.listed - r.aktif} accent={r.listed - r.aktif ? 'red' : undefined} hint={`Listed, belum transaksi di ${formatBulan(bulan)}`} />
         <SummaryCard label={ss ? 'Nilai SS' : 'Nilai PO'} icon={<ShoppingCart size={12} />} value={formatRupiah(nilai)} accent="brand" hint={ss ? p.label : `${rows.reduce((a, x) => a + x.jumlah, 0)} PO`} />
@@ -404,7 +406,14 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
             {tampil.slice(0, 200).map((x) => (
               <tr key={x.kode_toko}>
                 <td>
-                  <div className="font-medium text-slate-900">{x.nama_toko}</div>
+                  <div className="font-medium text-slate-900">
+                    {x.nama_toko}
+                    {!semua.pjp.has(x.kode_toko) && (
+                      <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-500" title="Tidak ada di PJP periode ini">
+                        Non Route
+                      </span>
+                    )}
+                  </div>
                   <div className="text-xs text-slate-500">{x.kode_toko}</div>
                 </td>
                 <td className={cn('whitespace-nowrap', x.tipe === 'LAIN' ? 'text-xs text-slate-400' : 'text-slate-800')}>{LABEL_TIPE_MT[x.tipe]}</td>

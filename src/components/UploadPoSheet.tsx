@@ -8,7 +8,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useIzin } from '../auth';
 import * as XLSX from 'xlsx';
 import { normKode } from '../lib/billing';
-import { formatTanggal } from '../lib/dates';
+import { formatTanggal, todayJakarta } from '../lib/dates';
 import { formatRupiah } from '../lib/format';
 import { bacaWorkbook } from '../lib/parse';
 import { cekJenisFile, pesanBacaFile } from '../lib/pesan';
@@ -415,5 +415,25 @@ export function UploadPoBanyakToko({ channel }: { channel: ChannelPo }) {
       </button>
       <UploadPoSheet open={buka} onClose={() => setBuka(false)} channel={channel} />
     </>
+  );
+}
+
+/**
+ * Aktivitas sales: PO yang dibuat pada hari D (mis. lewat upload) tapi tercatat di tanggal PO lain (PO_DATE file),
+ * supaya tidak terlihat "hilang" dari ringkasan harian.
+ */
+export function InfoPoTanggalLain({ kode, D }: { kode: string; D: string }) {
+  const { aktivitas } = useData();
+  const lain = useMemo(
+    () => aktivitas.po.filter((p) => p.kode_salesman === kode && p.tanggal !== D && p.createdAt && todayJakarta(new Date(p.createdAt)) === D),
+    [aktivitas.po, kode, D],
+  );
+  if (!lain.length) return null;
+  const tgl = lain.map((p) => p.tanggal).sort();
+  const rentang = tgl[0] === tgl[tgl.length - 1] ? formatTanggal(tgl[0]) : `${formatTanggal(tgl[0])} – ${formatTanggal(tgl[tgl.length - 1])}`;
+  return (
+    <p role="status" className="rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-900" data-po-tanggal-lain>
+      {lain.length.toLocaleString('id-ID')} PO ({formatRupiah(lain.reduce((s, p) => s + p.total, 0))}) yang dibuat hari ini tercatat di tanggal PO-nya ({rentang}), sesuai PO_DATE di file upload. Buka tanggal itu untuk melihatnya.
+    </p>
   );
 }
