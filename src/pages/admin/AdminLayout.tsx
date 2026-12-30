@@ -1,7 +1,7 @@
 import { Boxes, ChevronDown, ClipboardList, Database, HandCoins, KeyRound, LayoutDashboard, ListChecks, LogOut, Menu, Route as RouteIcon, ShoppingCart, Smartphone, Store, Table2, Target, Users, X } from 'lucide-react';
 import { useAuth } from '../../auth';
 import { boleh } from '../../lib/akses';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, type Ref } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { cn } from '../../components/ui';
 import { JENIS_DATA } from '../../lib/jenisData';
@@ -234,9 +234,25 @@ export function AdminPage({ title, description, actions, children }: { title: st
 }
 
 /** Tabel responsif dengan header lengket. */
-export function Table({ head, children, empty, maxH = 'max-h-[70vh]' }: { head: ReactNode; children: ReactNode; empty?: ReactNode; maxH?: string }) {
+export function Table({
+  head,
+  children,
+  empty,
+  maxH = 'max-h-[70vh]',
+  scrollRef,
+  geserX,
+}: {
+  head: ReactNode;
+  children: ReactNode;
+  empty?: ReactNode;
+  maxH?: string;
+  /** Container scroll (untuk tombol geser kiri/kanan). */
+  scrollRef?: Ref<HTMLDivElement>;
+  /** Scrollbar horizontal selalu terlihat. */
+  geserX?: boolean;
+}) {
   return (
-    <div className={cn('overflow-auto', maxH)}>
+    <div ref={scrollRef} className={cn('overflow-auto', geserX && 'overflow-x-scroll', maxH)}>
       <table className="w-full min-w-[640px] text-sm">
         <thead className="sticky top-0 z-10 bg-slate-50 text-left text-xs font-medium uppercase tracking-wide text-slate-500 [&_th]:whitespace-nowrap [&_th]:px-3 [&_th]:py-2.5">
           {head}

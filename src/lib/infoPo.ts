@@ -65,3 +65,33 @@ export function bersihInfo(info: InfoPo): InfoPo {
 
 /** ISO → yyyymmdd (format ERP). */
 export const tglErp = (d?: string) => (d ? d.replace(/-/g, '') : '');
+
+export type BarisErp = Record<(typeof HEADER_ERP)[number], string | number>;
+
+/** Satu PO → baris export ERP (satu baris per SKU), hanya kolom CUST_CODE … UOM. */
+export function barisErp(
+  po: Pick<PurchaseOrder, 'kode_toko' | 'kode_salesman' | 'po_no_sales' | 'tanggal' | 'exp_date' | 'req_delv_date' | 'items'>,
+  o: { branch: string; payment: Payment },
+): BarisErp[] {
+  return po.items.map((i) => ({
+    CUST_CODE: po.kode_toko,
+    SALESMAN: po.kode_salesman,
+    BRANCH: o.branch,
+    PO_NO: po.po_no_sales ?? '',
+    PO_DATE: tglErp(po.tanggal),
+    EXP_DATE: tglErp(po.exp_date),
+    'REQ_DELV DATE': tglErp(po.req_delv_date),
+    PAYMENT: o.payment,
+    SKU: i.kode_sku,
+    QTY: i.qty,
+    UOM: !i.satuan || /^pcs?$/i.test(i.satuan) ? 'PC' : i.satuan.toUpperCase(),
+  }));
+}
+
+/** Rentang tanggal PO; dari > sampai ditukar. */
+export function rapikanRentang(dari: string, sampai: string): [string, string] {
+  return dari && sampai && dari > sampai ? [sampai, dari] : [dari, sampai];
+}
+
+/** Tanggal di dalam rentang (batas kosong = terbuka). */
+export const dalamRentang = (t: string, dari: string, sampai: string) => (!dari || t >= dari) && (!sampai || t <= sampai);

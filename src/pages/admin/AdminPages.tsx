@@ -1,6 +1,6 @@
 import { Check, Minus, Search } from 'lucide-react';
 import { useAuth, useIzin } from '../../auth';
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BayarBadge, DetailTokoView } from '../../components/DetailTokoView';
 import { useKunjungan } from '../../components/KunjunganPanel';
 import { DivisiChip, usePenagihanTerakhir } from '../../components/Penagihan';
@@ -11,9 +11,9 @@ import { getPenagihanTerakhir, LABEL_STATUS_BAYAR, ringkasPenagihan } from '../.
 import { ekspor, type FormatEkspor } from '../../lib/csv';
 import { ExportMenu } from '../../components/ExportMenu';
 import { formatQty, itemMemenuhiMoq } from '../../lib/order';
-import { formatTanggal } from '../../lib/dates';
+import { formatTanggal, todayJakarta } from '../../lib/dates';
 import { formatRupiah } from '../../lib/format';
-import { branchPO, LABEL_PAYMENT, paymentDefault, tglErp } from '../../lib/infoPo';
+import { barisErp, branchPO, dalamRentang, LABEL_PAYMENT, paymentDefault, rapikanRentang, tglErp } from '../../lib/infoPo';
 import type { PurchaseOrder, StatusBayar, StatusFaktur } from '../../lib/types';
 import { cariKunjungan, isSelesai, progres } from '../../lib/visit';
 import { laporanKunjungan } from '../../lib/laporanKunjungan';
@@ -600,7 +600,7 @@ export function PenagihanPage() {
 
 // ───────────────────────── Purchase Order ─────────────────────────
 
-type KolomPO = 'no' | 'nosales' | 'branch' | 'exp' | 'req' | 'payment' | 'item' | 'tanggal' | 'salesman' | 'toko' | 'sku' | 'total' | 'status';
+type KolomPO = 'cust' | 'nosales' | 'branch' | 'exp' | 'req' | 'payment' | 'item' | 'tanggal' | 'salesman' | 'toko' | 'sku' | 'total' | 'status';
 
 export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
   const izinPO = useIzin('ops.po');
@@ -618,6 +618,12 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
   const [sales, setSales] = useState('');
   const [divisi, setDivisi] = useState('');
   const [branch, setBranch] = useState('');
+  // Filter Tgl PO (dari s/d sampai), default awal bulan s/d hari ini.
+  const [pakaiTgl, setPakaiTgl] = useState(true);
+  const [tglDari, setTglDari] = useState(() => `${todayJakarta().slice(0, 8)}01`);
+  const [tglSampai, setTglSampai] = useState(() => todayJakarta());
+  const [dari, sampai] = rapikanRentang(tglDari, tglSampai);
+  const geser = useRef<HTMLDivElement>(null);
   const [buka, setBuka] = useState<string | null>(null);
   const [pilih, setPilih] = useState<Set<string>>(new Set());
   const [konfirmasi, setKonfirmasi] = useState(false);
@@ -625,14 +631,22 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
   const nama = namaTokoFn(masterIdx);
   const namaSR = (k: string) => salesmen.find((s) => s.kode === k)?.nama ?? k;
   const bolehHapus = izinPO.hapus;
+  /** Checkbox baris: untuk hapus/pulihkan dan untuk export terpilih. */
+  const bolehPilih = bolehHapus || izinPO.ubah;
   const dihapus = tab === 'dihapus';
   const sumber = dihapus ? poArsip : poSemua;
   const tersaring = sumber
-    .filter((p) => (!sales || p.kode_salesman === sales) && (!divisi || p.items.some((i) => i.divisi === divisi)) && (!branch || branchDari(p) === branch))
-    .slice()
-    .reverse(); // urutan asal: terbaru di atas
+    .filter(
+      (p) =>
+        (!sales || p.kode_salesman === sales) &&
+        (!divisi || p.items.some((i) => i.divisi === divisi)) &&
+        (!branch || branchDari(p) === branch) &&
+        (!pakaiTgl || dalamRentang(p.tanggal, dari, sampai)),
+    )
+    // Default: PO Date terbaru, lalu waktu dibuat terbaru.
+    .sort((a, b) => b.tanggal.localeCompare(a.tanggal) || b.createdAt.localeCompare(a.createdAt));
   const rows = urutkan(tersaring, urut, {
-    no: (p) => p.no_po,
+    cust: (p) => p.kode_toko,
     nosales: (p) => p.po_no_sales ?? '',
     branch: branchDari,
     exp: (p) => p.exp_date ?? '',
@@ -646,8 +660,8 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
     total: (p) => p.total,
     status: (p) => (p.berpotensi_tidak_release ? 1 : 0),
   });
-  const judul = (kolom: KolomPO, teks: string, kanan = false) => (
-    <th className={kanan ? 'text-right' : undefined} aria-sort={urut?.kolom === kolom ? (urut.arah === 'naik' ? 'ascending' : 'descending') : undefined}>
+  const judul = (kolom: KolomPO, teks: string, kanan = false, kelas?: string) => (
+    <th className={cn(kanan && 'text-right', kelas)} aria-sort={urut?.kolom === kolom ? (urut.arah === 'naik' ? 'ascending' : 'descending') : undefined}>
       <button type="button" onClick={() => setUrut((u) => klikUrut(u, kolom))} className="inline-flex items-center gap-1 uppercase tracking-wide hover:text-slate-900">
         {teks}
         <span aria-hidden className={urut?.kolom === kolom ? 'text-brand-700' : 'text-slate-300'}>
@@ -660,7 +674,7 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
   const semuaBranch = Array.from(new Set(sumber.map(branchDari).filter(Boolean))).sort();
 
   // Pilihan dibersihkan saat tab atau filter berganti.
-  useEffect(() => setPilih(new Set()), [tab, sales, divisi, branch]);
+  useEffect(() => setPilih(new Set()), [tab, sales, divisi, branch, pakaiTgl, dari, sampai]);
   const terpilih = rows.filter((p) => pilih.has(p.id));
   const semuaTerpilih = rows.length > 0 && terpilih.length === rows.length;
   const sebagian = terpilih.length > 0 && !semuaTerpilih;
@@ -682,36 +696,13 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
   const perDivisi = semuaDivisi.map((d) => ({ d, nilai: rows.flatMap((p) => p.items).filter((i) => i.divisi === d).reduce((s, i) => s + i.subtotal, 0) }));
   const total = rows.reduce((s, p) => s + p.total, 0);
 
+  // Export: baris tercentang saja bila ada, selain itu semua yang tampil; urutan sama dengan tabel.
+  const diekspor = terpilih.length ? terpilih : rows;
   const exportCSV = (fmt: FormatEkspor) =>
     ekspor(
       fmt,
-      `purchase-order-${channel.toLowerCase()}-erp`,
-      (
-        // Format ERP (sama dengan file upload sales), satu baris per SKU; kolom tambahan di belakang.
-        rows.flatMap((p) =>
-          p.items.map((i) => ({
-            CUST_CODE: p.kode_toko,
-            SALESMAN: p.kode_salesman,
-            BRANCH: branchDari(p),
-            PO_NO: p.po_no_sales ?? '',
-            PO_DATE: tglErp(p.tanggal),
-            EXP_DATE: tglErp(p.exp_date),
-            'REQ_DELV DATE': tglErp(p.req_delv_date),
-            PAYMENT: paymentDari(p),
-            SKU: i.kode_sku,
-            QTY: i.qty,
-            UOM: /^pcs?$/i.test(i.satuan ?? '') || !i.satuan ? 'PC' : i.satuan.toUpperCase(),
-            NO_PO_APP: p.no_po,
-            NAMA_TOKO: nama(p.kode_toko),
-            NAMA_SKU: i.nama_sku,
-            DIVISI: i.divisi,
-            HARGA: i.harga,
-            SUBTOTAL: i.subtotal,
-            TOTAL_PO: p.total,
-            BERPOTENSI_TIDAK_RELEASE: p.berpotensi_tidak_release ? 'YA' : 'TIDAK',
-          })),
-        )
-      ),
+      `purchase-order-${channel.toLowerCase()}-erp${pakaiTgl && (dari || sampai) ? `-${tglErp(dari) || 'awal'}-${tglErp(sampai) || 'akhir'}` : ''}`,
+      diekspor.flatMap((p) => barisErp(p, { branch: branchDari(p), payment: paymentDari(p) })),
     );
 
   return (
@@ -719,7 +710,7 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
       title={`Purchase Order ${channel}`}
       description="PO yang dikirim salesman. Export = payload untuk ERP pusat (simulasi), format CSV / TXT / Excel."
       actions={
-        izinPO.ubah && !dihapus ? <ExportMenu onExport={exportCSV} disabled={!rows.length} label="Export ke ERP" /> : undefined
+        izinPO.ubah && !dihapus ? <ExportMenu onExport={exportCSV} disabled={!rows.length} label={terpilih.length ? `Export ke ERP (${terpilih.length} dipilih)` : 'Export ke ERP'} /> : undefined
       }
     >
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -759,21 +750,43 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
               </option>
             ))}
           </Select>
+          <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-sm" role="group" aria-label="Filter Tgl PO">
+            <label className="flex items-center gap-1.5 whitespace-nowrap font-medium text-slate-700">
+              <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={pakaiTgl} onChange={(e) => setPakaiTgl(e.target.checked)} aria-label="Pakai filter Tgl PO" />
+              Tgl PO
+            </label>
+            <Input type="date" aria-label="Tgl PO dari" className="h-9 w-[150px] px-2 text-sm" value={tglDari} disabled={!pakaiTgl} onChange={(e) => setTglDari(e.target.value)} />
+            <span className="text-slate-500">s/d</span>
+            <Input type="date" aria-label="Tgl PO sampai" className="h-9 w-[150px] px-2 text-sm" value={tglSampai} disabled={!pakaiTgl} onChange={(e) => setTglSampai(e.target.value)} />
+          </div>
+          <div className="ml-auto flex gap-1">
+            <Button size="sm" variant="secondary" aria-label="Geser tabel ke kiri" onClick={() => geser.current?.scrollBy({ left: -400, behavior: 'smooth' })}>
+              ◀
+            </Button>
+            <Button size="sm" variant="secondary" aria-label="Geser tabel ke kanan" onClick={() => geser.current?.scrollBy({ left: 400, behavior: 'smooth' })}>
+              ▶
+            </Button>
+          </div>
         </div>
-        {bolehHapus && terpilih.length > 0 && (
+        {bolehPilih && terpilih.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-brand-50/60 px-3 py-2 text-sm">
             <span className="font-medium text-slate-800">
               {terpilih.length} dipilih · {formatRupiah(totalPilih)}
             </span>
-            <Button size="sm" variant={dihapus ? 'primary' : 'danger'} onClick={() => setKonfirmasi(true)}>
-              {dihapus ? 'Pulihkan' : 'Hapus'}
-            </Button>
+            {!dihapus && izinPO.ubah && <span className="text-xs text-slate-500">Export ke ERP hanya memuat PO yang dipilih.</span>}
+            {bolehHapus && (
+              <Button size="sm" variant={dihapus ? 'primary' : 'danger'} onClick={() => setKonfirmasi(true)}>
+                {dihapus ? 'Pulihkan' : 'Hapus'}
+              </Button>
+            )}
             <Button size="sm" variant="ghost" onClick={() => setPilih(new Set())}>
               Batal pilih
             </Button>
           </div>
         )}
         <Table
+          scrollRef={geser}
+          geserX
           empty={
             !rows.length && (
               <div className="p-4">
@@ -785,8 +798,8 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
           }
           head={
             <tr>
-              {bolehHapus && (
-                <th className="w-10">
+              {bolehPilih && (
+                <th className="sticky left-0 z-20 w-10 min-w-10 bg-slate-50">
                   <input
                     type="checkbox"
                     aria-label="Pilih semua PO yang tampil"
@@ -799,7 +812,7 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
                   />
                 </th>
               )}
-              {judul('no', 'No PO')}
+              {judul('cust', 'Cust Code', false, cn('sticky z-20 bg-slate-50 shadow-[1px_0_0_#e2e8f0]', bolehPilih ? 'left-10' : 'left-0'))}
               {judul('nosales', 'PO No')}
               {judul('branch', 'Branch')}
               {judul('tanggal', 'PO Date')}
@@ -817,9 +830,9 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
         >
           {rows.map((p) => (
             <Fragment key={p.id}>
-              <tr onClick={() => setBuka(buka === p.id ? null : p.id)} className={cn('cursor-pointer hover:bg-slate-50', pilih.has(p.id) && 'bg-brand-50/50')}>
-                {bolehHapus && (
-                  <td onClick={(e) => e.stopPropagation()}>
+              <tr onClick={() => setBuka(buka === p.id ? null : p.id)} className={cn('group cursor-pointer', pilih.has(p.id) ? 'bg-brand-50' : 'hover:bg-slate-50')}>
+                {bolehPilih && (
+                  <td onClick={(e) => e.stopPropagation()} className={cn('sticky left-0 z-[5]', pilih.has(p.id) ? 'bg-brand-50' : 'bg-white group-hover:bg-slate-50')}>
                     <input
                       type="checkbox"
                       aria-label={`Pilih ${p.no_po}`}
@@ -829,7 +842,11 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
                     />
                   </td>
                 )}
-                <td className="font-mono text-xs font-medium text-slate-900">{p.no_po}</td>
+                <td
+                  className={cn('sticky z-[5] whitespace-nowrap font-mono text-xs font-medium text-slate-900 shadow-[1px_0_0_#e2e8f0]', bolehPilih ? 'left-10' : 'left-0', pilih.has(p.id) ? 'bg-brand-50' : 'bg-white group-hover:bg-slate-50')}
+                >
+                  {p.kode_toko}
+                </td>
                 <td className="font-mono text-xs">{p.po_no_sales || <span className="text-slate-400">–</span>}</td>
                 <td className="whitespace-nowrap">{branchDari(p) || <span className="text-slate-400">–</span>}</td>
                 <td className="whitespace-nowrap">{formatTanggal(p.tanggal)}</td>
@@ -839,7 +856,9 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
                   {paymentDari(p)}
                 </td>
                 <td className="whitespace-nowrap">{namaSR(p.kode_salesman)}</td>
-                <td>{nama(p.kode_toko)}</td>
+                <td className="max-w-[220px] truncate" title={nama(p.kode_toko)}>
+                  {nama(p.kode_toko)}
+                </td>
                 <td className="text-right tabular">{p.items.length}</td>
                 {channel === 'GT' && (
                   <td className="text-right tabular" title="SKU yang qty-nya memenuhi MOQ">
@@ -861,7 +880,10 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
               </tr>
               {buka === p.id && (
                 <tr className="bg-slate-50/70">
-                  <td colSpan={(bolehHapus ? 13 : 12) + (channel === 'GT' ? 1 : 0)}>
+                  <td colSpan={(bolehPilih ? 13 : 12) + (channel === 'GT' ? 1 : 0)}>
+                    <p className="pb-1 text-xs text-slate-500">
+                      No PO aplikasi <span className="font-mono text-slate-700">{p.no_po}</span>
+                    </p>
                     <ul className="divide-y divide-slate-200/70">
                       {p.items.map((i) => (
                         <li key={i.kode_sku} className="flex justify-between gap-3 py-1.5 text-xs">
