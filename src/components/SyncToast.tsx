@@ -17,6 +17,7 @@ const NAMA: Record<TipeData, string> = {
   target: 'Target sales MT',
   targetgt: 'Target sales GT',
   targettoko: 'Target toko MT',
+  branch: 'Data branch',
 };
 
 /** Toast saat data master berubah karena upload admin (sinkron dari server). */

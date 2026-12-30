@@ -21,6 +21,7 @@ const TANPA_MOQ = { moq: 1 };
 import { newId, useData } from '../../state';
 import { useSalesSession } from '../sales/session';
 import { InfoHistori, KonfirmasiPO } from '../sales/VisitPage';
+import { bersihInfo, kunciSales, type InfoPo } from '../../lib/infoPo';
 import { AvgOrderInfo, GroupTanpaTarget, SkuRow, TargetInfo, useMslToko } from './shared';
 
 type Step = 'stok' | 'po' | 'msl' | 'summary';
@@ -365,7 +366,7 @@ function CekMslStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => void
 
 function SummaryStep({ kodeToko, onGo }: { kodeToko: string; onGo: (s: Step) => void }) {
   const { D, kode: sales } = useSalesSession();
-  const { submitPO, kosongkanKeranjang, setQtyKeranjang } = useData();
+  const { submitPO, kosongkanKeranjang, setQtyKeranjang, infoKeranjang, branchSales } = useData();
   const nav = useNavigate();
   const toast = useToast();
   const v = usePOToko(kodeToko);
@@ -378,8 +379,8 @@ function SummaryStep({ kodeToko, onGo }: { kodeToko: string; onGo: (s: Step) => 
 
   const tambahCepat = (s: SkuMSL) => setQtyKeranjang(kodeToko, s.kode_sku, 1);
 
-  const kirim = () => {
-    const po = submitPO({ id: newId(), kode_toko: kodeToko, kode_salesman: sales, tanggal: D, items: v.items, total: v.total, status: 'TERKIRIM', createdAt: new Date().toISOString() });
+  const kirim = (info: InfoPo) => {
+    const po = submitPO({ id: newId(), kode_toko: kodeToko, kode_salesman: sales, tanggal: D, items: v.items, total: v.total, status: 'TERKIRIM', ...bersihInfo({ ...info, payment: 'K' }), createdAt: new Date().toISOString() });
     kosongkanKeranjang(kodeToko);
     setKonfirmasi(false);
     toast(teratasi ? `${po.no_po} berhasil disubmit · ${teratasi} warning SKU teratasi` : `${po.no_po} berhasil disubmit`);
@@ -464,7 +465,18 @@ function SummaryStep({ kodeToko, onGo }: { kodeToko: string; onGo: (s: Step) => 
           <PackagePlus size={18} /> Submit PO · {formatRupiah(v.total)}
         </Button>
       </ActionBar>
-      <KonfirmasiPO open={konfirmasi} onClose={() => setKonfirmasi(false)} items={v.items} total={v.total} onSubmit={kirim} />
+      <KonfirmasiPO
+        open={konfirmasi}
+        onClose={() => setKonfirmasi(false)}
+        items={v.items}
+        total={v.total}
+        channel="MT"
+        tanggal={D}
+        paymentAwal="K"
+        branch={branchSales.get(kunciSales(sales))}
+        awal={infoKeranjang[kodeToko]}
+        onSubmit={kirim}
+      />
     </>
   );
 }

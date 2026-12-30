@@ -13,7 +13,7 @@ import { ketExclPpn, nilaiExclPpn } from '../../lib/ppn';
 import { daftarSkuMSL, indexTransaksi, teksTerakhirOrder, type SkuMSL } from '../../lib/msl';
 import { DAFTAR_TIPE_MT, indexTipeMT, LABEL_TIPE_MT, type TipeMT } from '../../lib/outlet';
 import { bandingPrincipal, kodePrincipal } from '../../lib/principal';
-import { ringkasStoreMT, ringkasTipe, ssPerPrincipal, targetPerToko, type BarisStoreMT, type SsPrincipal } from '../../lib/ringkasMT';
+import { belumPerPrincipal, ringkasStoreMT, ringkasTipe, ssPerPrincipal, targetPerToko, type BarisStoreMT, type SsPrincipal } from '../../lib/ringkasMT';
 import { realisasiSs, ssPerToko, TANPA_PRINCIPAL } from '../../lib/ss';
 import { barisRealisasi, indexTargetToko } from '../../lib/target';
 import type { SsRow } from '../../lib/types';
@@ -348,22 +348,9 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
   const adaLain = semua.performa.some((x) => x.tipe === 'LAIN');
   const pilihan: TipeMT[] = [...DAFTAR_TIPE_MT, ...(adaLain ? (['LAIN'] as const) : [])];
   const [bukaSku, setBukaSku] = useState('');
+  const [bukaPr, setBukaPr] = useState('');
 
-  const topSku = useMemo(() => {
-    const m = new Map<string, { nama: string; principal: string; toko: { kode: string; nama: string }[] }>();
-    for (const t of semua.tabel)
-      if (cocokTipe(t.kode_toko))
-        for (const s of sku(t.kode_toko))
-          if (s.warning) {
-            const e = m.get(s.kode_sku) ?? { nama: s.nama_sku, principal: s.divisi, toko: [] };
-            e.toko.push({ kode: t.kode_toko, nama: t.nama_toko });
-            m.set(s.kode_sku, e);
-          }
-    return [...m]
-      .map(([kode, v]) => ({ kode, ...v, toko: v.toko.sort((a, b) => a.nama.localeCompare(b.nama)) }))
-      .sort((a, b) => b.toko.length - a.toko.length || a.nama.localeCompare(b.nama))
-      .slice(0, 8);
-  }, [semua.tabel, cocokTipe, sku]);
+  const belum = useMemo(() => belumPerPrincipal(semua.tabel.filter((t) => cocokTipe(t.kode_toko)), sku, TANPA_PRINCIPAL), [semua.tabel, cocokTipe, sku]);
 
   return (
     <>
@@ -389,7 +376,7 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
       <Performance rows={semua.performa} pilihan={pilihan} tipe={tipe} p={p} />
       <AchievementPrincipal sku={sku} boleh={bolehPrincipal} periode={p.label} ss={nilaiPrincipal} sumber={ss ? 'SS' : 'PO'} />
 
-      <div className="mt-5 grid gap-5 2xl:grid-cols-[1fr_380px]">
+      <div className="mt-5 space-y-5">
         <Card className="min-w-0 overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3">
             <h2 className="font-semibold text-slate-900">Per Store · {p.label}</h2>
@@ -443,43 +430,75 @@ function IsiMT({ p, ss }: { p: PeriodeDashboard; ss: SsRow[] | null }) {
           {tampil.length > 200 && <p className="px-4 py-2 text-center text-xs text-slate-500">Menampilkan 200 dari {tampil.length}. Gunakan filter / pencarian.</p>}
         </Card>
 
-        <Card className="p-4 2xl:self-start">
+        <section aria-label="SKU belum transaksi per principal">
+        <Card className="p-4">
           <h2 className="font-semibold text-slate-900">SKU paling banyak belum transaksi</h2>
-          <p className="text-sm text-slate-500">Jumlah toko di tabel Per Store dengan warning. Klik jumlah toko untuk melihat tokonya.</p>
-          {topSku.length === 0 ? (
+          <p className="text-sm text-slate-500">Per principal, dari toko di tabel Per Store dengan warning. Klik principal untuk melihat SKU-nya, lalu klik jumlah toko untuk melihat tokonya.</p>
+          {belum.length === 0 ? (
             <p className="mt-4 text-sm text-slate-500">Tidak ada SKU warning.</p>
           ) : (
-            <ul className="mt-4 space-y-2.5">
-              {topSku.map((x) => (
-                <li key={x.kode} className="text-sm">
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium text-slate-800">{x.nama}</span>
-                      <span className="text-xs text-slate-500">
-                        {x.kode} · {x.principal}
+            <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200">
+              {belum.map((pr) => {
+                const buka = bukaPr === pr.principal;
+                return (
+                  <li key={pr.principal}>
+                    <button
+                      type="button"
+                      aria-expanded={buka}
+                      onClick={() => setBukaPr(buka ? '' : pr.principal)}
+                      className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm hover:bg-slate-50"
+                    >
+                      <span className="min-w-0 truncate font-medium text-slate-800">
+                        {pr.kode && <span className="font-mono text-xs text-slate-500">{`${pr.kode} · `}</span>}
+                        {pr.principal}
                       </span>
-                    </span>
-                    <button type="button" aria-expanded={bukaSku === x.kode} onClick={() => setBukaSku(bukaSku === x.kode ? '' : x.kode)} className="shrink-0 rounded-full hover:opacity-80">
-                      <Badge tone="red" dot={false}>
-                        {x.toko.length} toko <ChevronDown size={12} className={cn('inline transition-transform', bukaSku === x.kode && 'rotate-180')} aria-hidden />
-                      </Badge>
+                      <span className="flex shrink-0 items-center gap-2 text-xs text-slate-500">
+                        <span>{pr.sku.length} SKU</span>
+                        <Badge tone="red" dot={false}>
+                          {pr.toko} toko
+                        </Badge>
+                        <ChevronDown size={14} className={cn('transition-transform', buka && 'rotate-180')} aria-hidden />
+                      </span>
                     </button>
-                  </div>
-                  {bukaSku === x.kode && (
-                    <ul className="mt-1.5 max-h-60 space-y-0.5 overflow-auto border-l-2 border-red-200 pl-3" aria-label={`Toko belum transaksi ${x.nama}`}>
-                      {x.toko.map((t) => (
-                        <li key={t.kode} className="text-xs">
-                          <span className="text-slate-800">{t.nama}</span>
-                          <span className="ml-1.5 text-slate-500">{t.kode}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              ))}
+                    {buka && (
+                      <ul className="grid gap-x-6 gap-y-2.5 bg-slate-50/60 px-3 py-3 md:grid-cols-2 xl:grid-cols-3" aria-label={`SKU belum transaksi ${pr.principal}`}>
+                        {pr.sku.map((x) => {
+                          const kunci = `${pr.principal}|${x.kode}`;
+                          return (
+                            <li key={x.kode} className="text-sm">
+                              <div className="flex items-start justify-between gap-3">
+                                <span className="min-w-0">
+                                  <span className="block truncate font-medium text-slate-800">{x.nama}</span>
+                                  <span className="text-xs text-slate-500">{x.kode}</span>
+                                </span>
+                                <button type="button" aria-expanded={bukaSku === kunci} onClick={() => setBukaSku(bukaSku === kunci ? '' : kunci)} className="shrink-0 rounded-full hover:opacity-80">
+                                  <Badge tone="red" dot={false}>
+                                    {x.toko.length} toko <ChevronDown size={12} className={cn('inline transition-transform', bukaSku === kunci && 'rotate-180')} aria-hidden />
+                                  </Badge>
+                                </button>
+                              </div>
+                              {bukaSku === kunci && (
+                                <ul className="mt-1.5 max-h-60 space-y-0.5 overflow-auto border-l-2 border-red-200 pl-3" aria-label={`Toko belum transaksi ${x.nama}`}>
+                                  {x.toko.map((t) => (
+                                    <li key={t.kode} className="text-xs">
+                                      <span className="text-slate-800">{t.nama}</span>
+                                      <span className="ml-1.5 text-slate-500">{t.kode}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </Card>
+        </section>
       </div>
     </>
   );

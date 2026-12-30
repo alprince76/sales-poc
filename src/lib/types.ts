@@ -100,6 +100,13 @@ export interface PriceList {
   channel?: string;
 }
 
+/** Data Branch: satu baris = satu salesman di satu branch (satu branch banyak salesman). */
+export interface Branch {
+  kode_branch: string;
+  kode_salesman: string;
+  salesman?: string;
+}
+
 /** Historical Sales: satu baris = satu pembelian SKU oleh toko. */
 export interface HistoriSales {
   kode_toko: string;
@@ -178,6 +185,8 @@ export interface DataSet {
   target: TargetSales[];
   targetgt: TargetGT[];
   targettoko: TargetToko[];
+  /** Data Branch: kode salesman → kode branch (PO GT & MT). */
+  branch: Branch[];
 }
 
 export type StatusFaktur = 'OVERDUE' | 'JATUH_TEMPO_HARI_INI' | 'BELUM_JATUH_TEMPO';
@@ -240,6 +249,8 @@ export interface ItemPO {
   isi_karton?: number;
 }
 
+export type Payment = 'K' | 'T';
+
 export interface PurchaseOrder {
   id: string;
   no_po: string;
@@ -249,6 +260,16 @@ export interface PurchaseOrder {
   items: ItemPO[];
   total: number;
   status: 'TERKIRIM';
+  /** PO_NO dari sales/sistem toko (opsional; no_po tetap kunci aplikasi). */
+  po_no_sales?: string;
+  /** EXP_DATE PO (opsional). */
+  exp_date?: ISODate;
+  /** REQ_DELV DATE (opsional). */
+  req_delv_date?: ISODate;
+  /** PAYMENT: K = Kredit, T = Tunai. MT selalu K. */
+  payment?: Payment;
+  /** BRANCH saat PO dibuat (dari file upload atau Data Branch). */
+  branch?: string;
   /** Toko diblokir saat PO dibuat → PO berpotensi tidak release. */
   berpotensi_tidak_release?: boolean;
   /** Diarsipkan (dihapus) admin: disembunyikan dari semua daftar dan hitungan, bisa dipulihkan (lihat arsip.ts). */

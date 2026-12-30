@@ -9,17 +9,25 @@ import { normKode } from './billing';
 import { normalizeDate, type ISODate } from './dates';
 import { cekKredit, validasiPO, type ProdukLengkap } from './order';
 import { normHeader, parseInt0 } from './parse';
-import type { ItemPO, MasterToko } from './types';
+import { bacaPayment, kunciSales, paymentDefault, tglErp, type InfoPo } from './infoPo';
+import type { ItemPO, MasterToko, Payment } from './types';
 
 export type ChannelPo = 'GT' | 'MT';
 
-export const ALIAS_PO: Record<'kode_toko' | 'nama_toko' | 'kode_sku' | 'qty' | 'satuan' | 'tanggal', string[]> = {
+type KolomPo = 'kode_toko' | 'nama_toko' | 'kode_sku' | 'qty' | 'satuan' | 'tanggal' | 'salesman' | 'branch' | 'po_no' | 'exp_date' | 'req_delv_date' | 'payment';
+export const ALIAS_PO: Record<KolomPo, string[]> = {
   kode_toko: ['kode_toko', 'kode_outlet', 'no_outlet', 'kd_outlet', 'cust_code', 'cust_code1', 'kode_customer'],
   nama_toko: ['nama_toko', 'nama_outlet', 'nama_customer', 'nama', 'toko', 'outlet', 'customer', 'outlet_name', 'customer_name'],
   kode_sku: ['kode_sku', 'sku', 'kode_material', 'material', 'kode_barang', 'item_code', 'kode_produk', 'kode_item'],
   qty: ['qty', 'quantity', 'jumlah', 'qty_order', 'order', 'qty_pcs', 'pcs'],
   satuan: ['satuan', 'uom', 'unit'],
-  tanggal: ['tanggal', 'tgl', 'tanggal_po', 'tgl_po', 'tanggal_order', 'order_date', 'date'],
+  tanggal: ['tanggal', 'tgl', 'tanggal_po', 'tgl_po', 'po_date', 'tanggal_order', 'order_date', 'date'],
+  salesman: ['salesman', 'kode_salesman', 'kode_sales', 'kd_salesman', 'salesman_code'],
+  branch: ['branch', 'kode_branch', 'kd_branch', 'branch_code', 'cabang'],
+  po_no: ['po_no', 'po_number', 'nomor_po', 'no_po_sales', 'po_no_sales'],
+  exp_date: ['exp_date', 'expired_date', 'expiry_date', 'exp', 'tgl_exp'],
+  req_delv_date: ['req_delv_date', 'req_delv', 'req_delivery_date', 'request_delivery_date', 'req_date', 'delivery_date'],
+  payment: ['payment', 'pembayaran', 'payment_type'],
 };
 
 export interface ErrorPo {
@@ -36,12 +44,14 @@ export interface GrupPo {
   ditolak: string | null;
   /** GT: lewat limit kredit / toko diblokir → PO ditandai berpotensi tidak release. */
   tidakRelease: boolean;
-  /** Toko ini sudah punya PO di tanggal yang sama (upload ulang file yang sama bisa membuat PO dobel). */
+  /** Toko ini sudah punya PO di tanggal yang sama / PO_NO yang sama (upload ulang file yang sama bisa membuat PO dobel). */
   sudahPo: boolean;
   peringatan: string[];
+  /** Header PO: PO_NO, EXP_DATE, REQ_DELV DATE, PAYMENT (selalu terisi), BRANCH. */
+  info: InfoPo & { payment: Payment };
 }
 
-export const kunciGrup = (g: Pick<GrupPo, 'kode_toko' | 'tanggal'>) => `${g.kode_toko}|${g.tanggal}`;
+export const kunciGrup = (g: Pick<GrupPo, 'kode_toko' | 'tanggal'> & { info?: InfoPo }) => `${g.kode_toko}|${g.tanggal}|${g.info?.po_no_sales ?? ''}`;
 
 /** Toko yang tercentang otomatis: bisa disubmit dan belum punya PO di tanggal yang sama. */
 export function pilihAwal(grup: readonly GrupPo[]): Set<string> {
@@ -69,8 +79,10 @@ export interface KonteksPo {
   tertahan?: (kodeToko: string, tanggal: ISODate) => readonly string[];
   /** Sisa tagihan per toko (untuk cek limit kredit GT). */
   outstanding?: (kodeToko: string) => number;
-  /** Toko yang sudah punya PO di tanggal itu (peringatan saja). */
-  sudahPo?: (kodeToko: string, tanggal: ISODate) => boolean;
+  /** Toko yang sudah punya PO di tanggal itu, atau PO_NO itu bila diisi (peringatan saja). */
+  sudahPo?: (kodeToko: string, tanggal: ISODate, poNo?: string) => boolean;
+  /** Branch salesman dari Data Branch (kosong = belum ada). */
+  branch?: string;
   /** MT: semua baris untuk toko ini (kolom kode_toko diabaikan). */
   tokoTetap?: string;
 }
@@ -147,8 +159,15 @@ export function bacaFilePo(ws: XLSX.WorkSheet, ctx: KonteksPo): HasilPo {
   const masterIdx = new Map(ctx.master.map((m) => [normKode(m.kode_toko), m]));
   const namaKeKode = petaNamaToko(ctx.master, ctx.tokoBoleh);
   const error: ErrorPo[] = [];
-  // toko|tanggal → (sku → qty)
-  const kel = new Map<string, { kode_toko: string; tanggal: ISODate; qty: Map<string, number> }>();
+  // toko|tanggal|po_no → (sku → qty) + header dari baris pertama
+  const kel = new Map<string, { kode_toko: string; tanggal: ISODate; qty: Map<string, number>; info: InfoPo; beda: Set<string> }>();
+  const tglOpsional = (label: string, v: unknown, tanggal: ISODate, alasan: string[]): ISODate | undefined => {
+    if (isKosong(v)) return undefined;
+    const t = normalizeDate(v);
+    if (!t) alasan.push(`${label} tidak terbaca ("${String(v)}")`);
+    else if (t < tanggal) alasan.push(`${label} ${t} sebelum PO_DATE ${tanggal}`);
+    return t ?? undefined;
+  };
   let totalBaris = 0;
   let dilewati = 0;
 
@@ -186,13 +205,30 @@ export function bacaFilePo(ws: XLSX.WorkSheet, ctx: KonteksPo): HasilPo {
       if (t) tanggal = t;
       else alasan.push(`Tanggal tidak terbaca ("${String(sel('tanggal'))}")`);
     }
+    const sm = sel('salesman');
+    if (!isKosong(sm) && kunciSales(sm) !== kunciSales(ctx.kodeSalesman)) alasan.push(`SALESMAN ${String(sm).trim()} bukan kode salesman Anda (${ctx.kodeSalesman})`);
+    const exp_date = tglOpsional('EXP_DATE', sel('exp_date'), tanggal, alasan);
+    const req_delv_date = tglOpsional('REQ_DELV DATE', sel('req_delv_date'), tanggal, alasan);
+    let payment: Payment | undefined;
+    if (!isKosong(sel('payment'))) {
+      const pm = bacaPayment(sel('payment'));
+      if (pm) payment = pm;
+      else alasan.push(`PAYMENT harus K (Kredit) atau T (Tunai), bukan "${String(sel('payment')).trim()}"`);
+    }
     if (alasan.length) {
       error.push({ baris, alasan: alasan.join('; ') });
       continue;
     }
-    const k = `${kodeToko}|${tanggal}`;
-    if (!kel.has(k)) kel.set(k, { kode_toko: kodeToko, tanggal, qty: new Map() });
-    const g = kel.get(k)!.qty;
+    const po_no_sales = isKosong(sel('po_no')) ? undefined : String(sel('po_no')).trim();
+    const branch = isKosong(sel('branch')) ? undefined : normKode(String(sel('branch')));
+    const info: InfoPo = { po_no_sales, exp_date, req_delv_date, payment, branch };
+    // MT per toko: satu keranjang, semua baris digabung.
+    const k = ctx.tokoTetap ? kodeToko : `${kodeToko}|${tanggal}|${po_no_sales ?? ''}`;
+    if (!kel.has(k)) kel.set(k, { kode_toko: kodeToko, tanggal, qty: new Map(), info, beda: new Set() });
+    const grp = kel.get(k)!;
+    for (const [f, label] of [['exp_date', 'EXP_DATE'], ['req_delv_date', 'REQ_DELV DATE'], ['payment', 'PAYMENT'], ['branch', 'BRANCH'], ['po_no_sales', 'PO_NO']] as const)
+      if ((info[f] ?? '') !== (grp.info[f] ?? '')) grp.beda.add(label);
+    const g = grp.qty;
     g.set(kodeSku, (g.get(kodeSku) ?? 0) + qty!);
   }
 
@@ -205,8 +241,17 @@ export function bacaFilePo(ws: XLSX.WorkSheet, ctx: KonteksPo): HasilPo {
     const peringatan: string[] = [];
     if (nTertahan) peringatan.push(`${nTertahan} faktur overdue berstatus Partially Paid / Tidak Bayar (PO tetap disubmit)`);
     if (kredit?.peringatan) peringatan.push(kredit.peringatan);
-    const sudahPo = !!ctx.sudahPo?.(g.kode_toko, g.tanggal);
-    if (sudahPo) peringatan.push('Toko ini sudah punya PO di tanggal yang sama');
+    const sudahPo = !!ctx.sudahPo?.(g.kode_toko, g.tanggal, g.info.po_no_sales);
+    if (sudahPo) peringatan.push(g.info.po_no_sales ? `PO_NO ${g.info.po_no_sales} sudah pernah dibuat untuk toko ini` : 'Toko ini sudah punya PO di tanggal yang sama');
+    const bawaan = paymentDefault(ctx.channel, outlet?.tipe_bayar);
+    let payment = g.info.payment ?? bawaan;
+    if (ctx.channel === 'MT' && payment !== 'K') {
+      peringatan.push('PAYMENT MT selalu K (Kredit)');
+      payment = 'K';
+    }
+    const branch = g.info.branch || ctx.branch || undefined;
+    if (g.info.branch && ctx.branch && g.info.branch !== normKode(ctx.branch)) peringatan.push(`BRANCH ${g.info.branch} beda dengan Data Branch (${ctx.branch})`);
+    if (g.beda.size) peringatan.push(`${[...g.beda].join(', ')} berbeda antarbaris; dipakai baris pertama`);
     const nMoq = Object.keys(v.catatanItem).length;
     if (nMoq) peringatan.push(`${nMoq} SKU di bawah min. order (catatan)`);
     return {
@@ -219,6 +264,7 @@ export function bacaFilePo(ws: XLSX.WorkSheet, ctx: KonteksPo): HasilPo {
       tidakRelease: !!kredit?.peringatan,
       sudahPo,
       peringatan,
+      info: { ...g.info, payment, branch },
     };
   });
   grup.sort((a, b) => a.nama_toko.localeCompare(b.nama_toko));
@@ -234,9 +280,18 @@ export function tokoSalesman(master: readonly MasterToko[], pjp: readonly { kode
   return out;
 }
 
+/** Opsi isi contoh template format ERP. */
+export interface OpsiTemplatePo {
+  kodeSalesman?: string;
+  branch?: string;
+  /** Payment bawaan per toko (GT dari tipe bayar toko). */
+  payment?: (kodeToko: string) => Payment;
+}
+
 /**
- * Template upload PO + sheet Petunjuk. `banyakToko`: file berisi banyak toko (default GT); MT per toko tanpa kolom toko.
- * GT banyak toko juga punya kolom kode_toko (pembeda nama kembar) + sheet "Daftar Toko" dari `daftarToko`.
+ * Template upload PO + sheet Petunjuk, header format ERP:
+ * CUST_CODE, SALESMAN, BRANCH, PO_NO, PO_DATE, EXP_DATE, REQ_DELV DATE, PAYMENT, SKU, QTY, UOM.
+ * `banyakToko`: file berisi banyak toko (default GT) + sheet "Daftar Toko"; MT per toko tanpa CUST_CODE.
  */
 export function templatePo(
   channel: ChannelPo,
@@ -244,44 +299,46 @@ export function templatePo(
   D: ISODate,
   banyakToko = channel === 'GT',
   daftarToko: readonly { kode_toko: string; nama_toko: string }[] = [],
+  opsi: OpsiTemplatePo = {},
 ): XLSX.WorkBook {
-  const pakaiKode = banyakToko && channel === 'GT';
   const wb = XLSX.utils.book_new();
-  const header = banyakToko ? ['tanggal', ...(pakaiKode ? ['kode_toko'] : []), 'nama_toko', 'kode_sku', 'qty', 'satuan'] : ['kode_sku', 'qty', 'satuan'];
-  const rows = contoh.map((c) => (banyakToko ? [D, ...(pakaiKode ? [c.kode_toko ?? ''] : []), c.nama_toko ?? '', c.kode_sku, c.qty, 'PCS'] : [c.kode_sku, c.qty, 'PCS']));
+  const kepala = ['SALESMAN', 'BRANCH', 'PO_NO', 'PO_DATE', 'EXP_DATE', 'REQ_DELV DATE', 'PAYMENT', 'SKU', 'QTY', 'UOM'];
+  const header = banyakToko ? ['CUST_CODE', ...kepala] : kepala;
+  const tgl = Number(tglErp(D));
+  const pay = (k?: string) => (channel === 'MT' ? 'K' : (k && opsi.payment?.(k)) || 'K');
+  const rows = contoh.map((c) => {
+    const isi = [opsi.kodeSalesman ?? '', opsi.branch ?? '', '', tgl, '', '', pay(c.kode_toko), c.kode_sku, c.qty, 'PC'];
+    return banyakToko ? [c.kode_toko ?? '', ...isi] : isi;
+  });
   const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
   ws['!cols'] = header.map(() => ({ wch: 14 }));
   XLSX.utils.book_append_sheet(wb, ws, 'PO');
   const petunjuk = XLSX.utils.aoa_to_sheet([
     ['Kolom', 'Wajib', 'Keterangan'],
-    ...(banyakToko
-      ? [
-          ['tanggal', 'opsional', 'Tanggal PO (DD-MM-YYYY / YYYY-MM-DD). Kosong = tanggal yang dipilih di aplikasi.'],
-          ...(pakaiKode
-            ? [
-                ['kode_toko', 'WAJIB salah satu', 'Kode toko (lihat sheet Daftar Toko). Dipakai lebih dulu; wajib bila ada nama toko kembar.'],
-                ['nama_toko', 'WAJIB salah satu', 'Nama toko seperti di aplikasi. Satu file boleh berisi banyak toko; 1 PO dibuat per toko.'],
-              ]
-            : [
-                ['nama_toko', 'WAJIB', 'Nama toko persis seperti di aplikasi (huruf besar/kecil tidak masalah). Satu file boleh berisi banyak toko; 1 PO dibuat per toko.'],
-                ['kode_toko', 'opsional', 'Hanya bila ada nama toko kembar: tambahkan kolom ini sebagai pembeda.'],
-              ]),
-        ]
-      : []),
-    ['kode_sku', 'WAJIB', 'Kode SKU di Master SKU.'],
-    ['qty', 'WAJIB', 'Jumlah pesanan (angka > 0).'],
-    ['satuan', 'opsional', 'PCS (default) atau CAR (dikali isi karton).'],
+    ...(banyakToko ? [['CUST_CODE', 'WAJIB', 'Kode toko (lihat sheet Daftar Toko). Satu file boleh berisi banyak toko; 1 PO dibuat per toko + PO_NO.']] : []),
+    ['SALESMAN', 'opsional', 'Kode salesman Anda. Bila diisi harus sama dengan akun yang login.'],
+    ['BRANCH', 'opsional', 'Kode branch. Kosong = diambil dari Data Branch.'],
+    ['PO_NO', 'opsional', 'Nomor PO dari toko/sales. Baris dengan PO_NO sama (toko + tanggal sama) jadi satu PO.'],
+    ['PO_DATE', 'opsional', 'Tanggal PO (YYYYMMDD, DD-MM-YYYY, atau YYYY-MM-DD). Kosong = tanggal yang dipilih di aplikasi.'],
+    ['EXP_DATE', 'opsional', 'Tanggal kedaluwarsa PO (format sama dengan PO_DATE), tidak boleh sebelum PO_DATE.'],
+    ['REQ_DELV DATE', 'opsional', 'Tanggal kirim yang diminta (format sama dengan PO_DATE), tidak boleh sebelum PO_DATE.'],
+    ['PAYMENT', 'opsional', channel === 'MT' ? 'K = Kredit. MT selalu K.' : 'K = Kredit, T = Tunai. Kosong = mengikuti tipe bayar toko.'],
+    ['SKU', 'WAJIB', 'Kode SKU di Master SKU.'],
+    ['QTY', 'WAJIB', 'Jumlah pesanan (angka > 0).'],
+    ['UOM', 'opsional', 'PC/PCS (default) atau CAR (dikali isi karton).'],
     [],
-    ['Harga mengikuti harga SKU di aplikasi. Baris dengan toko + SKU yang sama dijumlahkan.'],
-    channel === 'GT'
-      ? ['Toko di luar coverage Anda dan toko dengan faktur overdue berstatus Partially Paid / Tidak Bayar tidak ikut dibuat.']
-      : banyakToko
-        ? ['Toko di luar coverage Anda tidak ikut dibuat. Toko yang sudah punya PO di tanggal yang sama tidak tercentang otomatis.']
-        : ['Semua baris masuk ke keranjang PO toko yang sedang dibuka.'],
+    ['Harga mengikuti harga SKU di aplikasi. Baris dengan toko + SKU yang sama dalam satu PO dijumlahkan.'],
+    banyakToko
+      ? [
+          channel === 'GT'
+            ? 'Toko di luar coverage Anda tidak ikut dibuat. Faktur overdue hanya peringatan. Toko yang sudah punya PO di tanggal yang sama tidak tercentang otomatis.'
+            : 'Toko di luar coverage Anda tidak ikut dibuat. Toko yang sudah punya PO di tanggal yang sama tidak tercentang otomatis.',
+        ]
+      : ['Semua baris masuk ke keranjang PO toko yang sedang dibuka.'],
   ]);
-  petunjuk['!cols'] = [{ wch: 12 }, { wch: 16 }, { wch: 80 }];
+  petunjuk['!cols'] = [{ wch: 14 }, { wch: 12 }, { wch: 90 }];
   XLSX.utils.book_append_sheet(wb, petunjuk, 'Petunjuk');
-  if (pakaiKode && daftarToko.length) {
+  if (banyakToko && daftarToko.length) {
     const daftar = XLSX.utils.aoa_to_sheet([['kode_toko', 'nama_toko'], ...daftarToko.map((t) => [t.kode_toko, t.nama_toko])]);
     daftar['!cols'] = [{ wch: 16 }, { wch: 44 }];
     XLSX.utils.book_append_sheet(wb, daftar, 'Daftar Toko');

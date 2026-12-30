@@ -1,5 +1,6 @@
 /** Hitungan Dashboard MT: satu baris per toko (toko yang dipegang beberapa SR dihitung sekali). Pure. */
 import { compliance, type SkuMSL } from './msl';
+import { bandingPrincipal, kodePrincipal } from './principal';
 import type { TipeMT } from './outlet';
 import { jumlahTarget, type PencapaianToko, type TotalTarget } from './target';
 
@@ -196,4 +197,52 @@ export function ssPerPrincipal(
       },
     ]),
   );
+}
+
+export interface SkuBelum {
+  kode: string;
+  nama: string;
+  toko: { kode: string; nama: string }[];
+}
+export interface PrincipalBelum {
+  principal: string;
+  kode: string | null;
+  sku: SkuBelum[];
+  /** Jumlah pasangan toko × SKU yang belum transaksi. */
+  tokoSku: number;
+  /** Jumlah toko berbeda dengan minimal satu SKU belum transaksi. */
+  toko: number;
+}
+
+/** SKU listed yang belum transaksi (warning) per principal → SKU → toko. Principal urut kode, SKU urut jumlah toko terbanyak. */
+export function belumPerPrincipal(
+  tabel: readonly { kode_toko: string; nama_toko: string }[],
+  sku: (kodeToko: string) => readonly (Pick<SkuMSL, 'kode_sku' | 'nama_sku' | 'divisi'> & { warning: unknown })[],
+  tanpaPrincipal = 'Tanpa principal',
+): PrincipalBelum[] {
+  const m = new Map<string, Map<string, SkuBelum>>();
+  for (const t of tabel)
+    for (const s of sku(t.kode_toko)) {
+      if (!s.warning) continue;
+      const pr = s.divisi || tanpaPrincipal;
+      if (!m.has(pr)) m.set(pr, new Map());
+      const per = m.get(pr)!;
+      const e = per.get(s.kode_sku) ?? { kode: s.kode_sku, nama: s.nama_sku, toko: [] };
+      if (!e.toko.some((x) => x.kode === t.kode_toko)) e.toko.push({ kode: t.kode_toko, nama: t.nama_toko });
+      per.set(s.kode_sku, e);
+    }
+  return [...m]
+    .map(([principal, per]) => {
+      const sku = [...per.values()]
+        .map((x) => ({ ...x, toko: x.toko.sort((a, b) => a.nama.localeCompare(b.nama)) }))
+        .sort((a, b) => b.toko.length - a.toko.length || a.nama.localeCompare(b.nama));
+      return {
+        principal,
+        kode: kodePrincipal(principal),
+        sku,
+        tokoSku: sku.reduce((n, x) => n + x.toko.length, 0),
+        toko: new Set(sku.flatMap((x) => x.toko.map((t) => t.kode))).size,
+      };
+    })
+    .sort((a, b) => bandingPrincipal(a.principal, b.principal));
 }

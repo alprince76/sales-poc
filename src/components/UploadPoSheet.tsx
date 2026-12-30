@@ -14,6 +14,7 @@ import { bacaWorkbook } from '../lib/parse';
 import { cekJenisFile, pesanBacaFile } from '../lib/pesan';
 import { detailToko } from '../lib/billing';
 import { fakturOverdueTertahan } from '../lib/collection';
+import { bersihInfo, kunciSales, LABEL_PAYMENT, paymentDefault } from '../lib/infoPo';
 import { bacaFilePo, kunciGrup, pilihAwal, templatePo, tokoSalesman, type ChannelPo, type HasilPo } from '../lib/uploadPo';
 import { useSalesSession } from '../pages/sales/session';
 import { newId, useData } from '../state';
@@ -21,7 +22,8 @@ import { Badge, Button, cn, Sheet, useToast } from './ui';
 
 export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: boolean; onClose: () => void; channel: ChannelPo; kodeToko?: string }) {
   const { kode: sales, D } = useSalesSession();
-  const { data, produk, produkMT, aktivitas, submitPO, tandai, setQtyKeranjang } = useData();
+  const { data, produk, produkMT, aktivitas, submitPO, tandai, setQtyKeranjang, setInfoKeranjang, branchSales, masterIdx } = useData();
+  const branch = branchSales.get(kunciSales(sales));
   const toast = useToast();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<string | null>(null);
@@ -72,8 +74,10 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
             detailToko(data, k, t).overdue,
             aktivitas.penagihan.filter((p) => normKode(p.kode_toko) === k && p.tanggal === t && p.kode_salesman === sales),
           ),
-        sudahPo: (k, t) => aktivitas.po.some((p) => normKode(p.kode_toko) === k && p.tanggal === t),
+        sudahPo: (k, t, no) =>
+          aktivitas.po.some((p) => normKode(p.kode_toko) === k && (no ? p.po_no_sales === no : p.tanggal === t)),
         tokoTetap: kodeToko,
+        branch,
       });
       setFile(f.name);
       if (h.kolomHilang.length) return setGagal(`Kolom ${h.kolomHilang.join(', ')} tidak ditemukan. Pakai tombol "Unduh template" supaya formatnya pasti cocok.`);
@@ -98,7 +102,8 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
     const contoh = banyak
       ? contohToko.flatMap((t) => contohSku.map((p, i) => ({ ...t, kode_sku: p.kode_sku, qty: (i + 1) * 3 })))
       : contohSku.map((p, i) => ({ kode_sku: p.kode_sku, qty: (i + 1) * 3 }));
-    XLSX.writeFile(templatePo(channel, contoh, D, banyak, daftarToko), `Template_PO_${channel}${banyak ? '_banyak_toko' : `_${kodeToko}`}.xlsx`);
+    const opsi = { kodeSalesman: sales, branch, payment: (k: string) => paymentDefault(channel, masterIdx.get(normKode(k))?.tipe_bayar) };
+    XLSX.writeFile(templatePo(channel, contoh, D, banyak, daftarToko, opsi), `Template_PO_${channel}${banyak ? '_banyak_toko' : `_${kodeToko}`}.xlsx`);
   };
 
   const unduhError = () => {
@@ -123,6 +128,7 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
     try {
       if (!banyak && kodeToko) {
         for (const i of siap[0].items) setQtyKeranjang(kodeToko, i.kode_sku, i.qty);
+        setInfoKeranjang(kodeToko, bersihInfo(siap[0].info));
         toast(`${siap[0].items.length} SKU masuk keranjang${hasil.error.length ? ` · ${hasil.error.length} baris dilewati` : ''}`);
       } else {
         for (const g of siap) {
@@ -134,6 +140,7 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
             items: g.items,
             total: g.total,
             status: 'TERKIRIM',
+            ...bersihInfo(g.info),
             ...(g.tidakRelease ? { berpotensi_tidak_release: true } : {}),
             createdAt: new Date().toISOString(),
           });
@@ -170,8 +177,8 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
       <div className="space-y-3">
         <p className="text-sm text-slate-600">
           {banyak
-            ? `Satu file berisi PO banyak toko (kolom ${channel === 'GT' ? 'kode_toko / nama_toko' : 'nama_toko'}, kode_sku, qty, satuan; tanggal opsional). Dibuat 1 PO per toko atas nama Anda; harga mengikuti harga SKU. Toko yang sudah punya PO di tanggal yang sama tidak tercentang otomatis.`
-            : 'Satu file berisi SKU dan qty untuk toko ini. Item masuk keranjang, lalu lanjut Cek SKU Listed dan Submit seperti biasa.'}
+            ? 'Satu file berisi PO banyak toko, format CUST_CODE, SALESMAN, BRANCH, PO_NO, PO_DATE, EXP_DATE, REQ_DELV DATE, PAYMENT, SKU, QTY, UOM. Dibuat 1 PO per toko + PO_NO atas nama Anda; harga mengikuti harga SKU. Toko yang sudah punya PO di tanggal yang sama tidak tercentang otomatis.'
+            : 'Satu file berisi SKU dan qty untuk toko ini (format SALESMAN, BRANCH, PO_NO, PO_DATE, EXP_DATE, REQ_DELV DATE, PAYMENT, SKU, QTY, UOM). Item dan info PO masuk keranjang, lalu lanjut Cek SKU Listed dan Submit seperti biasa.'}
         </p>
         <div className="grid grid-cols-2 gap-2">
           <Button variant="secondary" onClick={unduhTemplate}>
@@ -265,6 +272,17 @@ export function UploadPoSheet({ open, onClose, channel, kodeToko }: { open: bool
                       <div className="truncate font-semibold text-slate-900">{g.nama_toko}</div>
                       <div className="text-xs text-slate-500">
                         {g.kode_toko} · {formatTanggal(g.tanggal)} · {g.items.length} SKU
+                      </div>
+                      <div className="mt-0.5 text-xs text-slate-500" data-info-po>
+                        {[
+                          g.info.po_no_sales ? `PO_NO ${g.info.po_no_sales}` : 'PO_NO –',
+                          `Branch ${g.info.branch || '–'}`,
+                          g.info.exp_date ? `EXP ${formatTanggal(g.info.exp_date)}` : null,
+                          g.info.req_delv_date ? `Req. kirim ${formatTanggal(g.info.req_delv_date)}` : null,
+                          `${LABEL_PAYMENT[g.info.payment]} (${g.info.payment})`,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </div>
                     </div>
                     <span className={cn('shrink-0 text-sm font-semibold tabular', g.ditolak ? 'text-slate-400 line-through' : 'text-slate-900')}>{formatRupiah(g.total)}</span>

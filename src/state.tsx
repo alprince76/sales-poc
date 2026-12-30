@@ -11,6 +11,7 @@ import { bolehSimpanLokal, PESAN_PUTUS, PUTUS_SETELAH, tulisAman } from './lib/s
 import { daftarSalesman } from './lib/salesman';
 import { addDays, todayJakarta } from './lib/dates';
 import { gabungProduk, indexAvgOrder, type ProdukLengkap } from './lib/order';
+import { indexBranch, type InfoPo } from './lib/infoPo';
 import { indexHargaExcl } from './lib/ppn';
 import { bacaDataSet, bacaWorkbook, SEMUA_TIPE, type TipeData } from './lib/parse';
 import { ambilData, ambilMeta, bandingVersi, hapusData, RemoteError, simpanData, ubahBaris as ubahBarisServer, type MetaServer, type OpBaris } from './lib/remote';
@@ -54,6 +55,7 @@ const KEY_AKT_LAMA = 'svdi-v2-aktivitas';
 const kunciAkun = (penggunaId: string) => ({
   AKT: `svdi-v2-aktivitas:${penggunaId}`,
   KERANJANG: `svdi-v2-keranjang-mt:${penggunaId}`,
+  INFO_KERANJANG: `svdi-v2-keranjang-mt-info:${penggunaId}`,
   OUTBOX: `svdi-v2-akt-outbox:${penggunaId}`,
   SINK: `svdi-v2-akt-sinkron:${penggunaId}`,
   REALISASI: `svdi-v2-realisasi:${penggunaId}`,
@@ -100,9 +102,9 @@ interface Meta {
 export const INTERVAL_SINKRON = 60_000;
 
 const semua = <V,>(v: V) => Object.fromEntries(SEMUA_TIPE.map((t) => [t, v])) as Record<TipeData, V>;
-const EMPTY_DATA: DataSet = { master: [], rovi: [], pjp: [], produk: [], rules: [], histori: [], msl: [], price: [], priceexcl: [], avgorder: [], target: [], targetgt: [], targettoko: [] };
+const EMPTY_DATA: DataSet = { master: [], rovi: [], pjp: [], produk: [], rules: [], histori: [], msl: [], price: [], priceexcl: [], avgorder: [], target: [], targetgt: [], targettoko: [], branch: [] };
 /** Jenis data yang tidak ada di file contoh: langsung kosong, tanpa mengunduh file contoh. */
-const TANPA_CONTOH: ReadonlySet<TipeData> = new Set<TipeData>(['priceexcl', 'avgorder', 'target', 'targetgt', 'targettoko']);
+const TANPA_CONTOH: ReadonlySet<TipeData> = new Set<TipeData>(['priceexcl', 'avgorder', 'target', 'targetgt', 'targettoko', 'branch']);
 const dataContoh = (tipe: readonly TipeData[]): Promise<DataSet> => (tipe.every((t) => TANPA_CONTOH.has(t)) ? Promise.resolve(EMPTY_DATA) : fetchDummy());
 const EMPTY_AKT: Aktivitas = { penagihan: [], stok: [], po: [], kunjungan: [], retur: [], resetprogres: [] };
 const metaKosong = (): Meta => ({ sumber: semua<Sumber>('dummy'), updatedAt: semua<string | null>(null), version: semua<number | null>(null) });
@@ -156,7 +158,7 @@ async function fetchDummy(): Promise<DataSet> {
   const res = await fetch(DUMMY_URL);
   if (!res.ok) throw new Error(`Gagal memuat data dummy (${res.status})`);
   const p = bacaDataSet(bacaWorkbook(new Uint8Array(await res.arrayBuffer())));
-  return { master: p.master.valid, rovi: p.rovi.valid, pjp: p.pjp.valid, produk: p.produk.valid, rules: p.rules.valid, histori: p.histori.valid, msl: p.msl.valid, price: p.price.valid, priceexcl: p.priceexcl.valid, avgorder: p.avgorder.valid, target: p.target.valid, targetgt: p.targetgt.valid, targettoko: p.targettoko.valid };
+  return { master: p.master.valid, rovi: p.rovi.valid, pjp: p.pjp.valid, produk: p.produk.valid, rules: p.rules.valid, histori: p.histori.valid, msl: p.msl.valid, price: p.price.valid, priceexcl: p.priceexcl.valid, avgorder: p.avgorder.valid, target: p.target.valid, targetgt: p.targetgt.valid, targettoko: p.targettoko.valid, branch: p.branch.valid };
 }
 
 export function newId(): string {
@@ -201,6 +203,8 @@ interface Ctx {
   produkMT: ProdukLengkap[];
   /** Harga excl. PPN per SKU (Price List Exclude PPN), per channel. Kosong = belum di-upload. */
   hargaExclGT: Map<string, number>;
+  /** Data Branch: kode salesman (tanpa nol depan, lihat kunciSales) → kode branch. */
+  branchSales: Map<string, string>;
   hargaExclMT: Map<string, number>;
   salesmen: { kode: string; nama: string; channel: Channel }[];
   /** Channel per kode toko (default GT). */
@@ -218,6 +222,9 @@ interface Ctx {
   keranjang: KeranjangMT;
   setQtyKeranjang: (toko: string, sku: string, qty: number) => void;
   kosongkanKeranjang: (toko: string) => void;
+  /** Header PO MT per toko dari Upload PO (PO_NO, EXP, REQ, payment, branch) → isi awal form konfirmasi. */
+  infoKeranjang: Record<string, InfoPo>;
+  setInfoKeranjang: (toko: string, info: InfoPo | null) => void;
 
   /**
    * Ganti semua baris satu jenis data (upload Excel / seed). Mode server: ke DB dulu (gagal → throw).
@@ -278,6 +285,7 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
   const [meta, setMeta] = useState<Meta>(bacaMeta);
   const [aktivitas, setAktivitas] = useState<Aktivitas>(() => aktivitasAwal(penggunaId, lingkup));
   const [keranjang, setKeranjang] = useState<KeranjangMT>(() => lsGet<KeranjangMT>(K.KERANJANG) ?? {});
+  const [infoKeranjang, setInfoKer] = useState<Record<string, InfoPo>>(() => lsGet<Record<string, InfoPo>>(K.INFO_KERANJANG) ?? {});
   const [status, setStatus] = useState<Ctx['status']>('loading');
   const [error, setError] = useState<string | null>(null);
   const [storageWarning, setStorageWarning] = useState(false);
@@ -751,14 +759,27 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
       }),
     [updateKeranjang],
   );
+  const setInfoKeranjang = useCallback<Ctx['setInfoKeranjang']>(
+    (toko, info) =>
+      setInfoKer((prev) => {
+        const { [toko]: _, ...rest } = prev;
+        void _;
+        const next = info ? { ...rest, [toko]: info } : rest;
+        lsSet(K.INFO_KERANJANG, next);
+        return next;
+      }),
+    [],
+  );
   const kosongkanKeranjang = useCallback<Ctx['kosongkanKeranjang']>(
-    (toko) =>
+    (toko) => {
       updateKeranjang((k) => {
         const { [toko]: _, ...rest } = k;
         void _;
         return rest;
-      }),
-    [updateKeranjang],
+      });
+      setInfoKeranjang(toko, null);
+    },
+    [updateKeranjang, setInfoKeranjang],
   );
 
   const segarkanDariServer = useCallback<Ctx['segarkanDariServer']>(async () => {
@@ -781,6 +802,10 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     setAktLokal(EMPTY_AKT);
     simpanRealisasi([]);
     updateKeranjang(() => ({}));
+    setInfoKer(() => {
+      lsSet(K.INFO_KERANJANG, {});
+      return {};
+    });
     return mode;
   }, [setAktLokal, setOutbox, simpanSinkAkt, updateKeranjang, simpanRealisasi]);
   const simpanRetur = useCallback(
@@ -862,6 +887,7 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
       produkMT: gabungProduk(data.produk, data.rules, data.price, 'MT'),
       hargaExclGT: indexHargaExcl(data.priceexcl, 'GT'),
       hargaExclMT: indexHargaExcl(data.priceexcl, 'MT'),
+      branchSales: indexBranch(data.branch),
       // Lingkup akun: hanya SR yang boleh dilihat (akun sales = dirinya sendiri).
       salesmen: [...seen]
         .filter(([kode]) => !lingkupKey || lingkupKey.split('|').includes(kode))
@@ -890,6 +916,8 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     keranjang,
     setQtyKeranjang,
     kosongkanKeranjang,
+    infoKeranjang,
+    setInfoKeranjang,
     updatedAt: meta.updatedAt,
     sumber: meta.sumber,
     versi: meta.version,

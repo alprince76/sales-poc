@@ -65,6 +65,11 @@ export function normalizeDate(v: unknown): ISODate | null {
   if (v === null || v === undefined || v === '') return null;
 
   if (typeof v === 'number' && Number.isFinite(v)) {
+    // yyyymmdd (mis. 20261230 dari sistem ERP); serial Excel realistis jauh di bawah 10 juta.
+    if (Number.isInteger(v) && v >= 19_000_101 && v <= 29_991_231) {
+      const out = fromUTCParts(Math.floor(v / 10_000), Math.floor(v / 100) % 100, v % 100);
+      return isISODate(out) ? out : null;
+    }
     // Serial Excel; buang pecahan jam.
     return fromEpochDay(Math.floor(v) - EXCEL_EPOCH_OFFSET);
   }

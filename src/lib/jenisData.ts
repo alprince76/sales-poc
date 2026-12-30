@@ -33,6 +33,7 @@ export const JENIS_DATA: JenisData[] = [
   { id: 'histori-gt', tipe: 'histori', nama: 'Data Historical Order Outlet GT', menu: 'Historical Order GT', desc: 'Pembelian toko per SKU (suggested order, last order, SKU Listed)' },
   { id: 'price', tipe: 'price', nama: 'Price List', menu: 'Price List', desc: 'Harga per SKU per channel (GT/MT; kosong = semua). Menggantikan harga Master SKU' },
   { id: 'price-excl-ppn', tipe: 'priceexcl', nama: 'Price List Exclude PPN', menu: 'Price List excl. PPN', desc: 'Harga per SKU sebelum PPN (per pcs), per channel (GT/MT; kosong = semua). Dipakai kartu Nilai excl. PPN' },
+  { id: 'branch', tipe: 'branch', nama: 'Data Branch', menu: 'Data Branch', desc: 'Kode branch per salesman (satu branch banyak salesman). Mengisi kolom BRANCH di PO GT & MT dan Export ke ERP' },
 ];
 
 export const jenisById = (id: string | undefined) => JENIS_DATA.find((j) => j.id === id);
@@ -72,6 +73,8 @@ export function kunciBaris(tipe: TipeData, r: Record<string, unknown>): string |
       return kunciTargetGT(String(r.kode_salesman ?? ''), String(r.divisi ?? ''), String(r.periode ?? ''));
     case 'targettoko':
       return kunciTargetToko(String(r.kode_toko ?? ''), String(r.kode_sku ?? ''), String(r.periode ?? ''));
+    case 'branch':
+      return k(r.kode_salesman);
     case 'pjp':
       return `${k(r.kode_salesman)}|${r.tanggal_kunjungan || `M${r.minggu}-${k(r.hari)}`}|${k(r.kode_toko)}`;
     default:
@@ -98,6 +101,7 @@ export function cekDuplikat(tipe: TipeData, rows: Record<string, unknown>[], bar
     targetgt: 'Kombinasi salesman + principal + periode',
     targettoko: 'Kombinasi toko + SKU + periode',
     pjp: 'Kunjungan salesman + jadwal + toko',
+    branch: 'Kode salesman',
   };
   return `${label[tipe] ?? 'Data'} sudah ada (baris ${i + 1}).`;
 }

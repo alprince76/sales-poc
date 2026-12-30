@@ -13,6 +13,7 @@ import { ExportMenu } from '../../components/ExportMenu';
 import { formatQty, itemMemenuhiMoq } from '../../lib/order';
 import { formatTanggal } from '../../lib/dates';
 import { formatRupiah } from '../../lib/format';
+import { branchPO, LABEL_PAYMENT, paymentDefault, tglErp } from '../../lib/infoPo';
 import type { PurchaseOrder, StatusBayar, StatusFaktur } from '../../lib/types';
 import { cariKunjungan, isSelesai, progres } from '../../lib/visit';
 import { laporanKunjungan } from '../../lib/laporanKunjungan';
@@ -599,13 +600,15 @@ export function PenagihanPage() {
 
 // ───────────────────────── Purchase Order ─────────────────────────
 
-type KolomPO = 'no' | 'item' | 'tanggal' | 'salesman' | 'toko' | 'sku' | 'total' | 'status';
+type KolomPO = 'no' | 'nosales' | 'branch' | 'exp' | 'req' | 'payment' | 'item' | 'tanggal' | 'salesman' | 'toko' | 'sku' | 'total' | 'status';
 
 export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
   const izinPO = useIzin('ops.po');
   const { sesi } = useAuth();
   const toast = useToast();
-  const { aktivitas, poArsip: semuaArsip, arsipkanPO, pulihkanPO, masterIdx, salesmen, channelToko, produk } = useData();
+  const { aktivitas, poArsip: semuaArsip, arsipkanPO, pulihkanPO, masterIdx, salesmen, channelToko, produk, branchSales } = useData();
+  const branchDari = (p: PurchaseOrder) => branchPO(p, branchSales);
+  const paymentDari = (p: PurchaseOrder) => p.payment ?? paymentDefault(channel, masterIdx.get(p.kode_toko)?.tipe_bayar);
   const poSemua = useMemo(() => aktivitas.po.filter((p) => channelToko(p.kode_toko) === channel), [aktivitas.po, channelToko, channel]);
   const poArsip = useMemo(() => semuaArsip.filter((p) => channelToko(p.kode_toko) === channel), [semuaArsip, channelToko, channel]);
   const produkMap = useMemo(() => new Map(produk.map((p) => [p.kode_sku, p])), [produk]);
@@ -614,6 +617,7 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
   const [tab, setTab] = useState<'aktif' | 'dihapus'>('aktif');
   const [sales, setSales] = useState('');
   const [divisi, setDivisi] = useState('');
+  const [branch, setBranch] = useState('');
   const [buka, setBuka] = useState<string | null>(null);
   const [pilih, setPilih] = useState<Set<string>>(new Set());
   const [konfirmasi, setKonfirmasi] = useState(false);
@@ -624,11 +628,16 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
   const dihapus = tab === 'dihapus';
   const sumber = dihapus ? poArsip : poSemua;
   const tersaring = sumber
-    .filter((p) => (!sales || p.kode_salesman === sales) && (!divisi || p.items.some((i) => i.divisi === divisi)))
+    .filter((p) => (!sales || p.kode_salesman === sales) && (!divisi || p.items.some((i) => i.divisi === divisi)) && (!branch || branchDari(p) === branch))
     .slice()
     .reverse(); // urutan asal: terbaru di atas
   const rows = urutkan(tersaring, urut, {
     no: (p) => p.no_po,
+    nosales: (p) => p.po_no_sales ?? '',
+    branch: branchDari,
+    exp: (p) => p.exp_date ?? '',
+    req: (p) => p.req_delv_date ?? '',
+    payment: paymentDari,
     item: jumlahItem,
     tanggal: (p) => p.tanggal,
     salesman: (p) => namaSR(p.kode_salesman),
@@ -648,9 +657,10 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
     </th>
   );
   const semuaDivisi = Array.from(new Set(sumber.flatMap((p) => p.items.map((i) => i.divisi)))).sort();
+  const semuaBranch = Array.from(new Set(sumber.map(branchDari).filter(Boolean))).sort();
 
   // Pilihan dibersihkan saat tab atau filter berganti.
-  useEffect(() => setPilih(new Set()), [tab, sales, divisi]);
+  useEffect(() => setPilih(new Set()), [tab, sales, divisi, branch]);
   const terpilih = rows.filter((p) => pilih.has(p.id));
   const semuaTerpilih = rows.length > 0 && terpilih.length === rows.length;
   const sebagian = terpilih.length > 0 && !semuaTerpilih;
@@ -677,24 +687,28 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
       fmt,
       `purchase-order-${channel.toLowerCase()}-erp`,
       (
+        // Format ERP (sama dengan file upload sales), satu baris per SKU; kolom tambahan di belakang.
         rows.flatMap((p) =>
           p.items.map((i) => ({
-            no_po: p.no_po,
-            tanggal: p.tanggal,
-            kode_salesman: p.kode_salesman,
-            kode_toko: p.kode_toko,
-            nama_toko: nama(p.kode_toko),
-            kode_sku: i.kode_sku,
-            nama_sku: i.nama_sku,
-            divisi: i.divisi,
-            qty: i.qty,
-            satuan: i.satuan,
-            isi_karton: i.isi_karton ?? 1,
-            qty_car: (i.isi_karton ?? 1) > 1 ? Math.floor(i.qty / (i.isi_karton ?? 1)) : '',
-            harga: i.harga,
-            subtotal: i.subtotal,
-            total_po: p.total,
-            berpotensi_tidak_release: p.berpotensi_tidak_release ? 'YA' : 'TIDAK',
+            CUST_CODE: p.kode_toko,
+            SALESMAN: p.kode_salesman,
+            BRANCH: branchDari(p),
+            PO_NO: p.po_no_sales ?? '',
+            PO_DATE: tglErp(p.tanggal),
+            EXP_DATE: tglErp(p.exp_date),
+            'REQ_DELV DATE': tglErp(p.req_delv_date),
+            PAYMENT: paymentDari(p),
+            SKU: i.kode_sku,
+            QTY: i.qty,
+            UOM: /^pcs?$/i.test(i.satuan ?? '') || !i.satuan ? 'PC' : i.satuan.toUpperCase(),
+            NO_PO_APP: p.no_po,
+            NAMA_TOKO: nama(p.kode_toko),
+            NAMA_SKU: i.nama_sku,
+            DIVISI: i.divisi,
+            HARGA: i.harga,
+            SUBTOTAL: i.subtotal,
+            TOTAL_PO: p.total,
+            BERPOTENSI_TIDAK_RELEASE: p.berpotensi_tidak_release ? 'YA' : 'TIDAK',
           })),
         )
       ),
@@ -734,6 +748,14 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
             {semuaDivisi.map((d) => (
               <option key={d} value={d}>
                 {d}
+              </option>
+            ))}
+          </Select>
+          <Select label="Branch" value={branch} onChange={setBranch}>
+            <option value="">Semua branch</option>
+            {semuaBranch.map((b) => (
+              <option key={b} value={b}>
+                {b}
               </option>
             ))}
           </Select>
@@ -778,7 +800,12 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
                 </th>
               )}
               {judul('no', 'No PO')}
-              {judul('tanggal', 'Tanggal')}
+              {judul('nosales', 'PO No')}
+              {judul('branch', 'Branch')}
+              {judul('tanggal', 'PO Date')}
+              {judul('exp', 'EXP Date')}
+              {judul('req', 'Req. Delv')}
+              {judul('payment', 'Payment')}
               {judul('salesman', 'Salesman')}
               {judul('toko', 'Toko')}
               {judul('sku', 'SKU', true)}
@@ -803,7 +830,14 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
                   </td>
                 )}
                 <td className="font-mono text-xs font-medium text-slate-900">{p.no_po}</td>
+                <td className="font-mono text-xs">{p.po_no_sales || <span className="text-slate-400">–</span>}</td>
+                <td className="whitespace-nowrap">{branchDari(p) || <span className="text-slate-400">–</span>}</td>
                 <td className="whitespace-nowrap">{formatTanggal(p.tanggal)}</td>
+                <td className="whitespace-nowrap">{p.exp_date ? formatTanggal(p.exp_date) : <span className="text-slate-400">–</span>}</td>
+                <td className="whitespace-nowrap">{p.req_delv_date ? formatTanggal(p.req_delv_date) : <span className="text-slate-400">–</span>}</td>
+                <td className="whitespace-nowrap" title={LABEL_PAYMENT[paymentDari(p)]}>
+                  {paymentDari(p)}
+                </td>
                 <td className="whitespace-nowrap">{namaSR(p.kode_salesman)}</td>
                 <td>{nama(p.kode_toko)}</td>
                 <td className="text-right tabular">{p.items.length}</td>
@@ -827,7 +861,7 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
               </tr>
               {buka === p.id && (
                 <tr className="bg-slate-50/70">
-                  <td colSpan={(bolehHapus ? 8 : 7) + (channel === 'GT' ? 1 : 0)}>
+                  <td colSpan={(bolehHapus ? 13 : 12) + (channel === 'GT' ? 1 : 0)}>
                     <ul className="divide-y divide-slate-200/70">
                       {p.items.map((i) => (
                         <li key={i.kode_sku} className="flex justify-between gap-3 py-1.5 text-xs">

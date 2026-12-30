@@ -1,11 +1,11 @@
 import { AlertTriangle, ArrowLeft, Check, CheckCircle2, History, Info, PackagePlus, Plus, Sparkles, Trash2, Wallet } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { HarusDitagih, InfoOutlet, KelompokFaktur, useDetailToko } from '../../components/DetailTokoView';
 import { ActionBar } from '../../components/ActionBar';
 import { StokStep } from '../../components/StokStep';
 import { PenagihanSheet } from '../../components/Penagihan';
-import { Badge, Button, Card, cn, EmptyState, Field, Input, SectionTitle, Sheet, StatusBayarBadge, useToast } from '../../components/ui';
+import { Badge, Button, Card, cn, EmptyState, Field, Input, SectionTitle, Segmented, Sheet, StatusBayarBadge, useToast } from '../../components/ui';
 import { QtyInline, QtyUnit } from '../../components/QtyUnit';
 import { SkuPicker } from '../../components/SkuPicker';
 import { normKode, type FakturDinilai } from '../../lib/billing';
@@ -13,7 +13,9 @@ import { fakturOverdueTertahan, ringkasPenagihan } from '../../lib/collection';
 import { formatTanggal } from '../../lib/dates';
 import { formatRupiah } from '../../lib/format';
 import { formatQty, historiToko, labelMoq, suggestedQty, teksBiasaOrder, validasiPO, type HistoriSku, type ProdukLengkap } from '../../lib/order';
-import type { ItemPO, LangkahKunjungan } from '../../lib/types';
+import type { ItemPO, LangkahKunjungan, Payment } from '../../lib/types';
+import { bersihInfo, kunciSales, LABEL_PAYMENT, paymentDefault, validasiInfoPo, type InfoPo } from '../../lib/infoPo';
+import type { ISODate } from '../../lib/dates';
 import { cariKunjungan, isSelesai, LABEL_LANGKAH, LANGKAH, REASON, reasonWajib, teksReason, type JenisReason } from '../../lib/visit';
 import { newId, useData } from '../../state';
 import { useSalesSession } from './session';
@@ -184,7 +186,7 @@ export function InfoHistori({ h, p, tanpaBiasa }: { h?: HistoriSku; p: ProdukLen
 
 function POStep({ kodeToko, onNext, onGo }: { kodeToko: string; onNext: () => void; onGo: (s: Step) => void }) {
   const { kode: sales, D } = useSalesSession();
-  const { data, produk, masterIdx, aktivitas, submitPO, tandai } = useData();
+  const { data, produk, masterIdx, aktivitas, submitPO, tandai, branchSales } = useData();
   const toast = useToast();
   const d = useDetailToko(kodeToko, D);
   const outlet = masterIdx.get(kodeToko);
@@ -217,7 +219,7 @@ function POStep({ kodeToko, onNext, onGo }: { kodeToko: string; onNext: () => vo
     for (const h of langganan) tambah(byKode.get(h.kode_sku)!);
   };
 
-  const kirim = () => {
+  const kirim = (info: InfoPo) => {
     const po = submitPO({
       id: newId(),
       kode_toko: kodeToko,
@@ -226,6 +228,7 @@ function POStep({ kodeToko, onNext, onGo }: { kodeToko: string; onNext: () => vo
       items: v.items,
       total: v.total,
       status: 'TERKIRIM',
+      ...bersihInfo(info),
       ...(v.kredit.peringatan ? { berpotensi_tidak_release: true } : {}),
       createdAt: new Date().toISOString(),
     });
@@ -406,12 +409,18 @@ function POStep({ kodeToko, onNext, onGo }: { kodeToko: string; onNext: () => vo
         </Button>
       </ActionBar>
 
-      <KonfirmasiPO open={konfirmasi} onClose={() => setKonfirmasi(false)} items={v.items} total={v.total} peringatan={[tertahan.length ? `${tertahan.length} faktur overdue berstatus Partially Paid / Tidak Bayar.` : null, v.kredit.peringatan].filter(Boolean).join(' ') || null} catatan={v.catatanItem} onSubmit={kirim} />
+      <KonfirmasiPO open={konfirmasi} onClose={() => setKonfirmasi(false)} items={v.items} total={v.total} peringatan={[tertahan.length ? `${tertahan.length} faktur overdue berstatus Partially Paid / Tidak Bayar.` : null, v.kredit.peringatan].filter(Boolean).join(' ') || null} catatan={v.catatanItem}
+        channel="GT"
+        tanggal={D}
+        paymentAwal={paymentDefault('GT', outlet?.tipe_bayar)}
+        branch={branchSales.get(kunciSales(sales))}
+        onSubmit={kirim}
+      />
     </>
   );
 }
 
-/** Sheet konfirmasi PO (GT & MT). */
+/** Sheet konfirmasi PO (GT & MT): item + info PO (PO No, EXP, Req. kirim, Payment, Branch). */
 export function KonfirmasiPO({
   open,
   onClose,
@@ -419,6 +428,11 @@ export function KonfirmasiPO({
   total,
   peringatan,
   catatan,
+  channel,
+  tanggal,
+  paymentAwal,
+  branch,
+  awal,
   onSubmit,
 }: {
   open: boolean;
@@ -428,19 +442,74 @@ export function KonfirmasiPO({
   peringatan?: string | null;
   /** Flag MOQ per item (GT) — informasi saja. */
   catatan?: Record<string, string>;
-  onSubmit: () => void;
+  channel: 'GT' | 'MT';
+  /** PO_DATE. */
+  tanggal: ISODate;
+  /** GT: dari tipe bayar toko; MT selalu K. */
+  paymentAwal: Payment;
+  /** Dari Data Branch (atau file upload). */
+  branch?: string;
+  /** Isi awal dari Upload PO (MT per toko). */
+  awal?: InfoPo;
+  onSubmit: (info: InfoPo) => void;
 }) {
+  const mulai = (): InfoPo => ({ ...awal, payment: channel === 'MT' ? 'K' : (awal?.payment ?? paymentAwal), branch: awal?.branch || branch });
+  const [info, setInfo] = useState<InfoPo>(mulai);
+  // Isi ulang tiap sheet dibuka (toko / file upload bisa berganti).
+  useEffect(() => {
+    if (open) setInfo(mulai());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const salah = validasiInfoPo(tanggal, info);
+  const ubah = (p: Partial<InfoPo>) => setInfo((x) => ({ ...x, ...p }));
   return (
     <Sheet
       open={open}
       onClose={onClose}
       title="Konfirmasi Purchase Order"
       footer={
-        <Button block size="lg" onClick={onSubmit}>
+        <Button block size="lg" onClick={() => onSubmit(info)} disabled={salah.length > 0}>
           Submit PO · {formatRupiah(total)}
         </Button>
       }
     >
+      <div className="mb-3 space-y-3 rounded-xl border border-slate-200 p-3" aria-label="Info PO">
+        <Field label="PO No (opsional)">
+          <Input value={info.po_no_sales ?? ''} onChange={(e) => ubah({ po_no_sales: e.target.value })} placeholder="Nomor PO dari toko" maxLength={40} aria-label="PO No" />
+        </Field>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="EXP Date">
+            <Input type="date" min={tanggal} value={info.exp_date ?? ''} onChange={(e) => ubah({ exp_date: e.target.value || undefined })} aria-label="EXP Date" />
+          </Field>
+          <Field label="Req. Delivery Date">
+            <Input type="date" min={tanggal} value={info.req_delv_date ?? ''} onChange={(e) => ubah({ req_delv_date: e.target.value || undefined })} aria-label="Req. Delivery Date" />
+          </Field>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-medium text-slate-700">Payment</span>
+          {channel === 'MT' ? (
+            <span className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm font-medium text-slate-700" data-payment-terkunci>
+              Kredit (K)
+            </span>
+          ) : (
+            <Segmented
+              label="Payment"
+              value={info.payment ?? paymentAwal}
+              onChange={(p) => ubah({ payment: p })}
+              options={(['K', 'T'] as const).map((p) => ({ value: p, label: `${LABEL_PAYMENT[p]} (${p})` }))}
+            />
+          )}
+        </div>
+        <div className="flex items-center justify-between text-xs text-slate-500">
+          <span>PO Date {formatTanggal(tanggal)}</span>
+          <span>Branch {info.branch || '– (Data Branch belum ada)'}</span>
+        </div>
+        {salah.length > 0 && (
+          <p role="alert" className="text-sm text-red-600">
+            {salah.join('. ')}
+          </p>
+        )}
+      </div>
       {peringatan && (
         <p className="mb-2 flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
           <AlertTriangle size={16} className="mt-0.5 shrink-0" /> {peringatan}

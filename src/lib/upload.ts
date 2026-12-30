@@ -136,6 +136,19 @@ export function ringkasUpload(
     };
   }
 
+  if (tipe === 'branch') {
+    const sales = new Set(data.master.map((m) => normKode(m.kode_salesman)));
+    const asing = [...new Set(data.branch.filter((b) => !sales.has(normKode(b.kode_salesman))).map((b) => b.kode_salesman))];
+    if (data.master.length && asing.length) warning.push(`${asing.length} salesman di Data Branch tidak ada di Store: ${contoh(asing)}`);
+    return {
+      baris: [
+        { label: 'Branch', nilai: new Set(data.branch.map((b) => b.kode_branch)).size.toLocaleString('id-ID') },
+        { label: 'Salesman', nilai: data.branch.length.toLocaleString('id-ID') },
+      ],
+      warning,
+    };
+  }
+
   if (tipe === 'msl') {
     const toko = new Set(data.msl.map((m) => normKode(m.kode_toko)));
     return {
