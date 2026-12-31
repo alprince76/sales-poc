@@ -314,6 +314,8 @@ export interface PurchaseOrder {
   dihapus?: { waktu: string; oleh: string };
   /** Terakhir dipulihkan dari arsip. */
   dipulihkan?: { waktu: string; oleh: string };
+  /** Dihapus permanen dari tab Dihapus: isi PO dibuang, hanya nomor yang disimpan (tidak bisa dipulihkan). */
+  permanen?: { waktu: string; oleh: string };
   createdAt: string;
 }
 

@@ -184,19 +184,22 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 const gagal = (status: number, pesan: string) => json(status, { ok: false, error: pesan });
 
 /** Nomor PO yang baru saja diarsipkan / dipulihkan (beberapa menit terakhir) untuk catatan audit; kirim ulang massal tidak ikut dicatat. */
-export function perubahanArsip(items: ItemAkt[], sekarang = Date.now(), jendelaMs = 10 * 60_000): { arsip: string[]; pulih: string[] } {
+export function perubahanArsip(items: ItemAkt[], sekarang = Date.now(), jendelaMs = 10 * 60_000): { arsip: string[]; pulih: string[]; permanen: string[] } {
   const baru = (w: unknown) => typeof w === 'string' && sekarang - Date.parse(w) >= 0 && sekarang - Date.parse(w) <= jendelaMs;
   const arsip: string[] = [];
   const pulih: string[] = [];
+  const permanen: string[] = [];
   for (const it of items) {
     if (it.jenis !== 'po') continue;
-    const d = it.data as { no_po?: string; dihapus?: { waktu?: string }; dipulihkan?: { waktu?: string } };
+    const d = it.data as { no_po?: string; dihapus?: { waktu?: string }; dipulihkan?: { waktu?: string }; permanen?: { waktu?: string } };
     const no = String(d.no_po ?? it.id);
-    if (d.dihapus) {
+    if (d.permanen) {
+      if (baru(d.permanen.waktu)) permanen.push(no);
+    } else if (d.dihapus) {
       if (baru(d.dihapus.waktu)) arsip.push(no);
     } else if (d.dipulihkan && baru(d.dipulihkan.waktu)) pulih.push(no);
   }
-  return { arsip, pulih };
+  return { arsip, pulih, permanen };
 }
 
 function itemValid(x: unknown): x is ItemAkt {
@@ -243,7 +246,8 @@ export async function handleAktivitas(req: Request, store: AktStore | null, sesi
     if (!items.every((x) => dalamLingkup(x.data, sesi.lingkup))) return DITOLAK();
     const hasil = await store.kirim(items);
     if (adminPO) {
-      const { arsip, pulih } = perubahanArsip(items);
+      const { arsip, pulih, permanen } = perubahanArsip(items);
+      if (permanen.length) await sesi.catat('hapus-permanen-po', 'aktivitas', { jumlah: permanen.length, no_po: permanen });
       if (arsip.length) await sesi.catat('arsip-po', 'aktivitas', { jumlah: arsip.length, no_po: arsip });
       if (pulih.length) await sesi.catat('pulihkan-po', 'aktivitas', { jumlah: pulih.length, no_po: pulih });
     }

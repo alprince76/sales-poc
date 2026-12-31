@@ -5,7 +5,7 @@ import { indexMsl, indexTransaksi, type IndexTransaksi } from './lib/msl';
 import { barisRealisasi, indexTargetSales, indexTargetToko, type IndexTargetSales, type IndexTargetToko } from './lib/target';
 import { bentangPjp } from './lib/pjp';
 import { awalBulan } from './lib/progres';
-import { arsipkanPO as arsipkanDaftar, poAktif, poArsip as saringArsip, pulihkanPO as pulihkanDaftar } from './lib/arsip';
+import { arsipkanPO as arsipkanDaftar, hapusPermanenPO as hapusPermanenDaftar, poAktif, poArsip as saringArsip, pulihkanPO as pulihkanDaftar } from './lib/arsip';
 import { cacheCocok } from './lib/cache';
 import { bolehSimpanLokal, PESAN_PUTUS, PUTUS_SETELAH, tulisAman } from './lib/simpan';
 import { daftarSalesman } from './lib/salesman';
@@ -286,6 +286,8 @@ interface Ctx {
   /** Arsipkan PO (hilang dari semua daftar dan hitungan; bisa dipulihkan). */
   arsipkanPO: (ids: string[], oleh: string) => void;
   pulihkanPO: (ids: string[], oleh: string) => void;
+  /** Hapus permanen PO di tab Dihapus (tidak bisa dipulihkan). */
+  hapusPermanenPO: (ids: string[], oleh: string) => void;
 }
 
 const DataContext = createContext<Ctx | null>(null);
@@ -891,6 +893,10 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     (ids, oleh) => updateAkt((a) => ({ ...a, po: pulihkanDaftar(a.po, new Set(ids), oleh, new Date().toISOString()) })),
     [updateAkt],
   );
+  const hapusPermanenPO = useCallback<Ctx['hapusPermanenPO']>(
+    (ids, oleh) => updateAkt((a) => ({ ...a, po: hapusPermanenDaftar(a.po, new Set(ids), oleh, new Date().toISOString()) })),
+    [updateAkt],
+  );
   // Semua layar membaca PO aktif saja. Penomoran PO baru (aktRef) tetap melihat semua PO supaya nomor arsip tidak dipakai ulang.
   const poTampil = useMemo(() => poAktif(aktivitas.po), [aktivitas.po]);
   const poDiarsip = useMemo(() => saringArsip(aktivitas.po), [aktivitas.po]);
@@ -976,6 +982,7 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
     poArsip: poDiarsip,
     arsipkanPO,
     pulihkanPO,
+    hapusPermanenPO,
   };
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;

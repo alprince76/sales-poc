@@ -255,7 +255,7 @@ describe('arsip PO oleh admin', () => {
       { aksi: 'arsip-po', detail: { jumlah: 1, no_po: ['PO/A'] } },
       { aksi: 'pulihkan-po', detail: { jumlah: 1, no_po: ['PO/C'] } },
     ]);
-    expect(perubahanArsip([{ jenis: 'penagihan', id: 'x', data: { dihapus: { waktu: sekarang } } }])).toEqual({ arsip: [], pulih: [] });
+    expect(perubahanArsip([{ jenis: 'penagihan', id: 'x', data: { dihapus: { waktu: sekarang } } }])).toEqual({ arsip: [], pulih: [], permanen: [] });
   });
 
   it('realisasi Target (lintas salesman) tidak menghitung PO arsip', async () => {

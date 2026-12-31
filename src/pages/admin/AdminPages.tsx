@@ -606,7 +606,7 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
   const izinPO = useIzin('ops.po');
   const { sesi } = useAuth();
   const toast = useToast();
-  const { aktivitas, poArsip: semuaArsip, arsipkanPO, pulihkanPO, masterIdx, salesmen, channelToko, produk, branchSales } = useData();
+  const { aktivitas, poArsip: semuaArsip, arsipkanPO, pulihkanPO, hapusPermanenPO, masterIdx, salesmen, channelToko, produk, branchSales } = useData();
   const branchDari = (p: PurchaseOrder) => branchPO(p, branchSales);
   const paymentDari = (p: PurchaseOrder) => p.payment ?? paymentDefault(channel, masterIdx.get(p.kode_toko)?.tipe_bayar);
   const poSemua = useMemo(() => aktivitas.po.filter((p) => channelToko(p.kode_toko) === channel), [aktivitas.po, channelToko, channel]);
@@ -626,7 +626,7 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
   const geser = useRef<HTMLDivElement>(null);
   const [buka, setBuka] = useState<string | null>(null);
   const [pilih, setPilih] = useState<Set<string>>(new Set());
-  const [konfirmasi, setKonfirmasi] = useState(false);
+  const [konfirmasi, setKonfirmasi] = useState<false | 'aksi' | 'permanen'>(false);
   const [urut, setUrut] = useState<Urutan<KolomPO>>(null);
   const nama = namaTokoFn(masterIdx);
   const namaSR = (k: string) => salesmen.find((s) => s.kode === k)?.nama ?? k;
@@ -689,10 +689,12 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
     });
   const jalankan = () => {
     const ids = terpilih.map((p) => p.id);
-    (dihapus ? pulihkanPO : arsipkanPO)(ids, sesi?.pengguna.nama ?? 'Admin');
+    const oleh = sesi?.pengguna.nama ?? 'Admin';
+    if (konfirmasi === 'permanen') hapusPermanenPO(ids, oleh);
+    else (dihapus ? pulihkanPO : arsipkanPO)(ids, oleh);
     setPilih(new Set());
     setKonfirmasi(false);
-    toast(dihapus ? `${ids.length} PO dipulihkan` : `${ids.length} PO dihapus. Bisa dipulihkan di tab Dihapus`);
+    toast(konfirmasi === 'permanen' ? `${ids.length} PO dihapus permanen` : dihapus ? `${ids.length} PO dipulihkan` : `${ids.length} PO dihapus. Bisa dipulihkan di tab Dihapus`);
   };
   const perDivisi = semuaDivisi.map((d) => ({ d, nilai: rows.flatMap((p) => p.items).filter((i) => i.divisi === d).reduce((s, i) => s + i.subtotal, 0) }));
   const total = rows.reduce((s, p) => s + p.total, 0);
@@ -776,8 +778,13 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
             </span>
             {!dihapus && izinPO.ubah && <span className="text-xs text-slate-500">Export ke ERP hanya memuat PO yang dipilih.</span>}
             {bolehHapus && (
-              <Button size="sm" variant={dihapus ? 'primary' : 'danger'} onClick={() => setKonfirmasi(true)}>
+              <Button size="sm" variant={dihapus ? 'primary' : 'danger'} onClick={() => setKonfirmasi('aksi')}>
                 {dihapus ? 'Pulihkan' : 'Hapus'}
+              </Button>
+            )}
+            {bolehHapus && dihapus && (
+              <Button size="sm" variant="danger" onClick={() => setKonfirmasi('permanen')}>
+                Hapus permanen
               </Button>
             )}
             <Button size="sm" variant="ghost" onClick={() => setPilih(new Set())}>
@@ -908,22 +915,24 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
         </Table>
       </Card>
       <Sheet
-        open={konfirmasi}
+        open={!!konfirmasi}
         onClose={() => setKonfirmasi(false)}
-        title={dihapus ? `Pulihkan ${terpilih.length} PO?` : `Hapus ${terpilih.length} PO?`}
+        title={konfirmasi === 'permanen' ? `Hapus permanen ${terpilih.length} PO?` : dihapus ? `Pulihkan ${terpilih.length} PO?` : `Hapus ${terpilih.length} PO?`}
         footer={
           <div className="flex gap-2">
             <Button block variant="secondary" onClick={() => setKonfirmasi(false)}>
               Batal
             </Button>
-            <Button block variant={dihapus ? 'primary' : 'danger'} onClick={jalankan}>
-              {dihapus ? 'Ya, pulihkan' : 'Ya, hapus'}
+            <Button block variant={dihapus && konfirmasi !== 'permanen' ? 'primary' : 'danger'} onClick={jalankan}>
+              {konfirmasi === 'permanen' ? 'Ya, hapus permanen' : dihapus ? 'Ya, pulihkan' : 'Ya, hapus'}
             </Button>
           </div>
         }
       >
         <p className="text-sm text-slate-600">
-          {dihapus
+          {konfirmasi === 'permanen'
+            ? `${terpilih.length} PO senilai ${formatRupiah(totalPilih)} dihapus permanen dari semua perangkat dan tidak bisa dipulihkan. Isi PO (SKU, qty, nilai) hilang; hanya nomor PO yang disimpan supaya tidak dipakai ulang.`
+            : dihapus
             ? `${terpilih.length} PO senilai ${formatRupiah(totalPilih)} kembali tampil di daftar, dashboard, target, dan progres SKU.`
             : `${terpilih.length} PO senilai ${formatRupiah(totalPilih)} disembunyikan dari daftar, dashboard, target, progres SKU, dan export. PO tetap tersimpan dan bisa dipulihkan di tab Dihapus.`}
         </p>
