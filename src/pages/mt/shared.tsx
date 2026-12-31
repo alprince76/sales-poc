@@ -9,7 +9,14 @@ import { formatRupiah } from '../../lib/format';
 import { compliance, daftarSkuMSL, labelWarning, teksTerakhirOrder, type SkuMSL } from '../../lib/msl';
 import { awalBulan, awalProgres } from '../../lib/progres';
 import { formatQty, historiToko, suggestedQty, validasiQty, type ProdukLengkap } from '../../lib/order';
+import { dalamSr, srDari, type SrInfo } from '../../lib/sr';
 import { useData } from '../../state';
+
+/** SR salesman (Data SR); undefined = belum punya SR → semua principal. */
+export function useSrSales(kodeSalesman: string | undefined): SrInfo | undefined {
+  const { srSales } = useData();
+  return srDari(srSales, kodeSalesman);
+}
 
 /**
  * Daftar SKU MSL satu toko di tanggal D. Dinamis: PO yang sudah disubmit + keranjang PO yang sedang dibuat
@@ -17,10 +24,12 @@ import { useData } from '../../state';
  */
 export function useMslToko(kodeToko: string, D: ISODate, pakaiKeranjang = true, kodeSalesman?: string): SkuMSL[] {
   const { produkMT: produk, mslIdx, trxIdx, keranjang, aktivitas } = useData();
+  // Layar salesman: hanya principal SR-nya (Data SR).
+  const sr = useSrSales(kodeSalesman);
   const k = pakaiKeranjang ? keranjang[kodeToko] : undefined;
   // Reset manual hanya berlaku di layar salesman (kodeSalesman diisi); admin selalu bulan kalender.
   const mulai = kodeSalesman ? awalProgres(D, kodeSalesman, aktivitas.resetprogres) : undefined;
-  return useMemo(() => daftarSkuMSL({ produk, mslIdx, trxIdx }, kodeToko, D, k ?? {}, mulai), [produk, mslIdx, trxIdx, kodeToko, D, k, mulai]);
+  return useMemo(() => daftarSkuMSL({ produk, mslIdx, trxIdx }, kodeToko, D, k ?? {}, mulai).filter((s) => dalamSr(sr, s.divisi)), [produk, mslIdx, trxIdx, kodeToko, D, k, mulai, sr]);
 }
 
 /** Awal periode progres salesman dan apakah ia sedang memakai reset manual (bukan tanggal 1). */
@@ -45,6 +54,7 @@ export interface BarisRuteMT {
 /** Rute PJP SR MT pada D + ringkasan MSL per toko. */
 export function useRuteMT(sales: string, D: ISODate, urutan: 'prioritas' | 'rute' = 'prioritas', denganReset = false): BarisRuteMT[] {
   const { data, produkMT: produk, mslIdx, trxIdx, masterIdx, keranjang, aktivitas } = useData();
+  const sr = useSrSales(sales);
   return useMemo(() => {
     const sa = normKode(sales);
     // Layar salesman memakai reset manual; admin selalu bulan kalender.
@@ -53,7 +63,7 @@ export function useRuteMT(sales: string, D: ISODate, urutan: 'prioritas' | 'rute
       .filter((p) => normKode(p.kode_salesman) === sa && p.tanggal_kunjungan === D)
       .map((p) => {
         const kode = normKode(p.kode_toko);
-        const c = compliance(daftarSkuMSL({ produk, mslIdx, trxIdx }, kode, D, keranjang[kode] ?? {}, mulai));
+        const c = compliance(daftarSkuMSL({ produk, mslIdx, trxIdx }, kode, D, keranjang[kode] ?? {}, mulai).filter((s) => dalamSr(sr, s.divisi)));
         const m = masterIdx.get(kode);
         return {
           kode_toko: kode,
@@ -69,7 +79,7 @@ export function useRuteMT(sales: string, D: ISODate, urutan: 'prioritas' | 'rute
       });
     const rute = (a: BarisRuteMT, b: BarisRuteMT) => (a.urutan ?? 1e9) - (b.urutan ?? 1e9) || a.kode_toko.localeCompare(b.kode_toko);
     return rows.sort(urutan === 'rute' ? rute : (a, b) => b.warning - a.warning || rute(a, b));
-  }, [data.pjp, produk, mslIdx, trxIdx, masterIdx, keranjang, aktivitas.po, aktivitas.resetprogres, sales, D, urutan, denganReset]);
+  }, [data.pjp, produk, mslIdx, trxIdx, masterIdx, keranjang, aktivitas.po, aktivitas.resetprogres, sales, D, urutan, denganReset, sr]);
 }
 
 export function WarningBadge({ s }: { s: Pick<SkuMSL, 'warning'> }) {

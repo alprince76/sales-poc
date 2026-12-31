@@ -34,6 +34,9 @@ export const JENIS_DATA: JenisData[] = [
   { id: 'price', tipe: 'price', nama: 'Price List', menu: 'Price List', desc: 'Harga per SKU per channel (GT/MT; kosong = semua). Menggantikan harga Master SKU' },
   { id: 'price-excl-ppn', tipe: 'priceexcl', nama: 'Price List Exclude PPN', menu: 'Price List excl. PPN', desc: 'Harga per SKU sebelum PPN (per pcs), per channel (GT/MT; kosong = semua). Dipakai kartu Nilai excl. PPN' },
   { id: 'branch', tipe: 'branch', nama: 'Data Branch', menu: 'Data Branch', desc: 'Kode branch per salesman (satu branch banyak salesman). Mengisi kolom BRANCH di PO GT & MT dan Export ke ERP' },
+  { id: 'isi-karton', tipe: 'isikarton', nama: 'Data Isi Karton', menu: 'Isi Karton', desc: 'Jumlah pcs per karton (CAR) per SKU, GT & MT. Acuan utama konversi CAR di upload SS, upload PO, dan input qty' },
+  { id: 'sr', tipe: 'sr', nama: 'Data SR', menu: 'Data SR', desc: 'Principal yang dipegang tiap salesman MT (mis. SR COMBINE). SKU Listed, Historical PO & Achievement sales hanya untuk principal SR-nya' },
+  { id: 'status-po', tipe: 'statuspo', nama: 'Status PO', menu: 'Status PO', desc: 'Laporan ERP (Service Level Report): Status SO, Order Rejection, POD Rejection per SKU. Tampil di langkah Historical PO kunjungan MT' },
 ];
 
 export const jenisById = (id: string | undefined) => JENIS_DATA.find((j) => j.id === id);
@@ -60,7 +63,12 @@ export function kunciBaris(tipe: TipeData, r: Record<string, unknown>): string |
       return String(r.no_faktur ?? '').trim().toUpperCase();
     case 'produk':
     case 'rules':
+    case 'isikarton':
       return k(r.kode_sku);
+    case 'statuspo':
+      return `${k(r.kode_toko)}|${k(r.no_so)}|${k(r.no_po)}|${k(r.kode_sku)}|${String(r.tanggal ?? '')}`;
+    case 'sr':
+      return `${k(r.kode_salesman)}|${k(r.salesman)}|${k(r.principal)}`;
     case 'price':
     case 'priceexcl':
       return `${k(r.kode_sku)}|${String(r.channel ?? '').toUpperCase()}`;
@@ -102,6 +110,9 @@ export function cekDuplikat(tipe: TipeData, rows: Record<string, unknown>[], bar
     targettoko: 'Kombinasi toko + SKU + periode',
     pjp: 'Kunjungan salesman + jadwal + toko',
     branch: 'Kode salesman',
+    isikarton: 'Kode SKU',
+    sr: 'Kombinasi salesman + principal',
+    statuspo: 'Kombinasi toko + SO/PO + SKU + tanggal',
   };
   return `${label[tipe] ?? 'Data'} sudah ada (baris ${i + 1}).`;
 }

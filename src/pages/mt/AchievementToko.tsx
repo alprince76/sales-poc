@@ -10,7 +10,9 @@ import { formatRupiah } from '../../lib/format';
 import { achievementToko, type PrincipalAchievement, type TokoAchievement } from '../../lib/ringkasMT';
 import { TANPA_PRINCIPAL } from '../../lib/ss';
 import { jumlahTarget } from '../../lib/target';
+import { dalamSr } from '../../lib/sr';
 import { useData } from '../../state';
+import { useSrSales } from './shared';
 
 const BATAS = 10;
 const persen = (p: number | null) => (p === null ? '–' : `${p}%`);
@@ -20,16 +22,19 @@ export function AchievementToko({ sales, bulan }: { sales: string; bulan: string
   const ss = useSs('MT', bulan, true);
   const [cari, setCari] = useState('');
   const [batas, setBatas] = useState(BATAS);
+  const sr = useSrSales(sales);
   const semua = useMemo(() => {
     const divisi = new Map(produkMT.map((p) => [p.kode_sku, p.divisi]));
+    // Data SR: hanya principal yang dipegang salesman.
+    const boleh = (sku: string) => dalamSr(sr, divisi.get(normKode(sku)) ?? TANPA_PRINCIPAL);
     return achievementToko({
       toko: data.master.filter((m) => normKode(m.kode_salesman) === sales && channelToko(m.kode_toko) === 'MT').map((m) => normKode(m.kode_toko)),
       nama: (k) => masterIdx.get(k)?.nama_toko ?? k,
-      targetRo: targetToko.laporan(bulan),
-      ss: ss.rows ?? [],
+      targetRo: targetToko.laporan(bulan).filter((t) => boleh(t.kode_sku)),
+      ss: (ss.rows ?? []).filter((r) => boleh(r.kode_sku)),
       divisi: (k) => divisi.get(k) ?? TANPA_PRINCIPAL,
     });
-  }, [data.master, sales, channelToko, masterIdx, targetToko, bulan, ss.rows, produkMT]);
+  }, [data.master, sales, channelToko, masterIdx, targetToko, bulan, ss.rows, produkMT, sr]);
   // Toko tanpa target maupun SS tidak menambah informasi.
   const isi = semua.filter((t) => t.ss.persen !== null || t.nilaiSs !== 0);
   const q = cari.trim().toLowerCase();

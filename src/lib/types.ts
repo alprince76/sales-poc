@@ -107,6 +107,38 @@ export interface Branch {
   salesman?: string;
 }
 
+/** Data Isi Karton: jumlah pcs (satuan dasar) per karton per SKU, GT & MT. Acuan utama isi karton. */
+export interface IsiKarton {
+  kode_sku: string;
+  isi_karton: number;
+}
+
+/** Data SR: satu baris = satu principal yang dipegang salesman (via nama SR, mis. "SR COMBINE"). */
+export interface SrSales {
+  /** Kode salesman; boleh kosong bila kolom nama salesman diisi. */
+  kode_salesman?: string;
+  /** Nama salesman (mis. ACE), dipakai bila kode kosong. */
+  salesman?: string;
+  nama_sr: string;
+  /** Principal = kolom principal (divisi) di Master SKU. */
+  principal: string;
+}
+
+/** Status PO dari ERP (Service Level Report): satu baris = satu SKU di satu SO/PO. */
+export interface StatusPo {
+  kode_toko: string;
+  no_po?: string;
+  no_so?: string;
+  tanggal: ISODate;
+  kode_sku: string;
+  nama_sku?: string;
+  qty?: number;
+  qty_reject?: number;
+  status_so?: string;
+  order_rejection?: string;
+  pod_rejection?: string;
+}
+
 /** Historical Sales: satu baris = satu pembelian SKU oleh toko. */
 export interface HistoriSales {
   kode_toko: string;
@@ -187,6 +219,12 @@ export interface DataSet {
   targettoko: TargetToko[];
   /** Data Branch: kode salesman → kode branch (PO GT & MT). */
   branch: Branch[];
+  /** Data Isi Karton (GT & MT). */
+  isikarton: IsiKarton[];
+  /** Data SR: principal yang dipegang tiap salesman MT. */
+  sr: SrSales[];
+  /** Status PO dari ERP (Historical PO kunjungan MT). */
+  statuspo: StatusPo[];
 }
 
 export type StatusFaktur = 'OVERDUE' | 'JATUH_TEMPO_HARI_INI' | 'BELUM_JATUH_TEMPO';

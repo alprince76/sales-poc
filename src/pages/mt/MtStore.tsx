@@ -22,13 +22,16 @@ import { newId, useData } from '../../state';
 import { useSalesSession } from '../sales/session';
 import { InfoHistori, KonfirmasiPO } from '../sales/VisitPage';
 import { bersihInfo, kunciSales, type InfoPo } from '../../lib/infoPo';
+import { HistoricalPOStep } from './HistoricalPO';
 import { AvgOrderInfo, GroupTanpaTarget, SkuRow, TargetInfo, useMslToko } from './shared';
 
-type Step = 'stok' | 'po' | 'msl' | 'summary';
+type Step = 'historis' | 'msl' | 'po' | 'stok' | 'summary';
+/** Alur kunjungan MT: Historical PO → SKU Listed → Input PO → Input Stok → Summary. */
 const STEPS: { id: Step; label: string }[] = [
-  { id: 'stok', label: 'Input Stok' },
-  { id: 'po', label: 'Input PO' },
+  { id: 'historis', label: 'Historical PO' },
   { id: 'msl', label: 'SKU Listed' },
+  { id: 'po', label: 'Input PO' },
+  { id: 'stok', label: 'Input Stok' },
   { id: 'summary', label: 'Summary' },
 ];
 
@@ -57,7 +60,7 @@ export function MtTokoPage() {
   const { masterIdx } = useData();
   const nav = useNavigate();
   const [sp, setSp] = useSearchParams();
-  const step = STEPS.find((s) => s.id === sp.get('step'))?.id ?? 'stok';
+  const step = STEPS.find((s) => s.id === sp.get('step'))?.id ?? 'historis';
   const go = (s: Step) => {
     setSp({ step: s }, { replace: true });
     window.scrollTo({ top: 0 });
@@ -91,7 +94,7 @@ export function MtTokoPage() {
             {v.items.length > 0 && <Badge tone="brand">{v.items.length} SKU</Badge>}
           </div>
           <BelumTerkirim inline />
-          <ol className="mt-2 grid grid-cols-4 gap-1">
+          <ol className="mt-2 grid grid-cols-5 gap-0.5">
             {STEPS.map((s, i) => {
               const idx = STEPS.findIndex((x) => x.id === step);
               const done = i < idx;
@@ -111,7 +114,7 @@ export function MtTokoPage() {
                       </span>
                       <span className={cn('h-0.5 flex-1', i === STEPS.length - 1 ? 'bg-transparent' : done ? 'bg-violet-300' : 'bg-slate-200')} />
                     </span>
-                    <span className={cn('text-[11px] font-medium leading-none', active ? 'text-violet-700' : 'text-slate-500')}>{s.label}</span>
+                    <span className={cn('text-center text-[10px] font-medium leading-tight', active ? 'text-violet-700' : 'text-slate-500')}>{s.label}</span>
                   </button>
                 </li>
               );
@@ -121,14 +124,10 @@ export function MtTokoPage() {
       </header>
 
       <main className="mx-auto max-w-md space-y-3 px-4 py-4">
-        {step === 'stok' && (
-          <>
-            <InfoOutletMT kodeToko={kodeToko} />
-            <StokStep key={`${sales}|${D}|${kodeToko}`} kodeToko={kodeToko} sales={sales} D={D} channel="MT" onSelesai={() => go('po')} />
-          </>
-        )}
-        {step === 'po' && <InputPOStep kodeToko={kodeToko} onNext={() => go('msl')} />}
-        {step === 'msl' && <CekMslStep kodeToko={kodeToko} onNext={() => go('summary')} />}
+        {step === 'historis' && <HistoricalPOStep kodeToko={kodeToko} sales={sales} D={D} onNext={() => go('msl')} />}
+        {step === 'msl' && <CekMslStep kodeToko={kodeToko} onNext={() => go('po')} />}
+        {step === 'po' && <InputPOStep kodeToko={kodeToko} onNext={() => go('stok')} />}
+        {step === 'stok' && <StokStep key={`${sales}|${D}|${kodeToko}`} kodeToko={kodeToko} sales={sales} D={D} channel="MT" onSelesai={() => go('summary')} />}
         {step === 'summary' && <SummaryStep kodeToko={kodeToko} onGo={go} />}
       </main>
     </div>
@@ -150,7 +149,7 @@ function TotalBar({ kodeToko, label, onClick, disabled }: { kodeToko: string; la
   );
 }
 
-// ───────────────────────── 2. Input PO ─────────────────────────
+// ───────────────────────── 3. Input PO ─────────────────────────
 
 function InputPOStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => void }) {
   const { D } = useSalesSession();
@@ -204,7 +203,7 @@ function InputPOStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => voi
       />
       {items.length === 0 ? (
         <EmptyState icon={<ShoppingCart size={20} />} title="Belum ada item PO">
-          Cari SKU berdasarkan kode atau nama. Setelah itu, cek SKU Listed yang belum ditransaksikan di langkah berikutnya.
+          Cari SKU berdasarkan kode atau nama, atau tambahkan SKU Listed yang belum transaksi dari langkah sebelumnya.
         </EmptyState>
       ) : (
         <section>
@@ -249,12 +248,12 @@ function InputPOStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => voi
           </ul>
         </section>
       )}
-      <TotalBar kodeToko={kodeToko} label="Cek SKU Listed" onClick={onNext} />
+      <TotalBar kodeToko={kodeToko} label="Input Stok" onClick={onNext} />
     </>
   );
 }
 
-// ───────────────────────── 3. Cek MSL ─────────────────────────
+// ───────────────────────── 2. Cek MSL ─────────────────────────
 
 function CekMslStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => void }) {
   const { D, kode: sales } = useSalesSession();
@@ -274,7 +273,7 @@ function CekMslStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => void
     return (
       <>
         <EmptyState title="Belum ada SKU listed untuk toko ini">Admin perlu upload Data SKU Listed per Store MT.</EmptyState>
-        <TotalBar kodeToko={kodeToko} label="Summary" onClick={onNext} />
+        <TotalBar kodeToko={kodeToko} label="Input PO" onClick={onNext} />
       </>
     );
 
@@ -357,12 +356,12 @@ function CekMslStep({ kodeToko, onNext }: { kodeToko: string; onNext: () => void
           ))}
         </ul>
       )}
-      <TotalBar kodeToko={kodeToko} label="Summary" onClick={onNext} />
+      <TotalBar kodeToko={kodeToko} label="Input PO" onClick={onNext} />
     </>
   );
 }
 
-// ───────────────────────── 4. Summary & Submit ─────────────────────────
+// ───────────────────────── 5. Summary & Submit ─────────────────────────
 
 function SummaryStep({ kodeToko, onGo }: { kodeToko: string; onGo: (s: Step) => void }) {
   const { D, kode: sales } = useSalesSession();

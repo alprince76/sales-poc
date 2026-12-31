@@ -13,6 +13,7 @@ import { addDays, todayJakarta } from './lib/dates';
 import { gabungProduk, indexAvgOrder, type ProdukLengkap } from './lib/order';
 import { logWarn } from './lib/log';
 import { indexBranch, type InfoPo } from './lib/infoPo';
+import { indexSr, type SrInfo } from './lib/sr';
 import { indexHargaExcl } from './lib/ppn';
 import { bacaDataSet, bacaWorkbook, SEMUA_TIPE, type TipeData } from './lib/parse';
 import { ambilData, ambilMeta, bandingVersi, hapusData, RemoteError, simpanData, ubahBaris as ubahBarisServer, type MetaServer, type OpBaris } from './lib/remote';
@@ -103,9 +104,9 @@ interface Meta {
 export const INTERVAL_SINKRON = 60_000;
 
 const semua = <V,>(v: V) => Object.fromEntries(SEMUA_TIPE.map((t) => [t, v])) as Record<TipeData, V>;
-const EMPTY_DATA: DataSet = { master: [], rovi: [], pjp: [], produk: [], rules: [], histori: [], msl: [], price: [], priceexcl: [], avgorder: [], target: [], targetgt: [], targettoko: [], branch: [] };
+const EMPTY_DATA: DataSet = { master: [], rovi: [], pjp: [], produk: [], rules: [], histori: [], msl: [], price: [], priceexcl: [], avgorder: [], target: [], targetgt: [], targettoko: [], branch: [], isikarton: [], sr: [], statuspo: [] };
 /** Jenis data yang tidak ada di file contoh: langsung kosong, tanpa mengunduh file contoh. */
-const TANPA_CONTOH: ReadonlySet<TipeData> = new Set<TipeData>(['priceexcl', 'avgorder', 'target', 'targetgt', 'targettoko', 'branch']);
+const TANPA_CONTOH: ReadonlySet<TipeData> = new Set<TipeData>(['priceexcl', 'avgorder', 'target', 'targetgt', 'targettoko', 'branch', 'isikarton', 'sr', 'statuspo']);
 const dataContoh = (tipe: readonly TipeData[]): Promise<DataSet> => (tipe.every((t) => TANPA_CONTOH.has(t)) ? Promise.resolve(EMPTY_DATA) : fetchDummy());
 const EMPTY_AKT: Aktivitas = { penagihan: [], stok: [], po: [], kunjungan: [], retur: [], resetprogres: [] };
 const metaKosong = (): Meta => ({ sumber: semua<Sumber>('dummy'), updatedAt: semua<string | null>(null), version: semua<number | null>(null) });
@@ -161,7 +162,7 @@ async function fetchDummy(): Promise<DataSet> {
   const res = await fetch(DUMMY_URL);
   if (!res.ok) throw new Error(`Gagal memuat data dummy (${res.status})`);
   const p = bacaDataSet(bacaWorkbook(new Uint8Array(await res.arrayBuffer())));
-  return { master: p.master.valid, rovi: p.rovi.valid, pjp: p.pjp.valid, produk: p.produk.valid, rules: p.rules.valid, histori: p.histori.valid, msl: p.msl.valid, price: p.price.valid, priceexcl: p.priceexcl.valid, avgorder: p.avgorder.valid, target: p.target.valid, targetgt: p.targetgt.valid, targettoko: p.targettoko.valid, branch: p.branch.valid };
+  return { master: p.master.valid, rovi: p.rovi.valid, pjp: p.pjp.valid, produk: p.produk.valid, rules: p.rules.valid, histori: p.histori.valid, msl: p.msl.valid, price: p.price.valid, priceexcl: p.priceexcl.valid, avgorder: p.avgorder.valid, target: p.target.valid, targetgt: p.targetgt.valid, targettoko: p.targettoko.valid, branch: p.branch.valid, isikarton: p.isikarton.valid, sr: p.sr.valid, statuspo: p.statuspo.valid };
 }
 
 export function newId(): string {
@@ -208,6 +209,8 @@ interface Ctx {
   hargaExclGT: Map<string, number>;
   /** Data Branch: kode salesman (tanpa nol depan, lihat kunciSales) → kode branch. */
   branchSales: Map<string, string>;
+  /** Data SR: kunciSales(kode salesman) → SR & principal yang dipegang. */
+  srSales: Map<string, SrInfo>;
   hargaExclMT: Map<string, number>;
   salesmen: { kode: string; nama: string; channel: Channel }[];
   /** Channel per kode toko (default GT). */
@@ -904,11 +907,12 @@ export function DataProvider({ children, penggunaId, lingkup }: { children: Reac
       data,
       fakturIdx: indexFaktur(data.rovi),
       masterIdx: indexMaster(data.master),
-      produk: gabungProduk(data.produk, data.rules, data.price, 'GT'),
-      produkMT: gabungProduk(data.produk, data.rules, data.price, 'MT'),
+      produk: gabungProduk(data.produk, data.rules, data.price, 'GT', data.isikarton),
+      produkMT: gabungProduk(data.produk, data.rules, data.price, 'MT', data.isikarton),
       hargaExclGT: indexHargaExcl(data.priceexcl, 'GT'),
       hargaExclMT: indexHargaExcl(data.priceexcl, 'MT'),
       branchSales: indexBranch(data.branch),
+      srSales: indexSr(data.sr, data.master),
       // Lingkup akun: hanya SR yang boleh dilihat (akun sales = dirinya sendiri).
       salesmen: [...seen]
         .filter(([kode]) => !lingkupKey || lingkupKey.split('|').includes(kode))

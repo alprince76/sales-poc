@@ -41,9 +41,11 @@ export function StokStep({ kodeToko, sales, D, channel, onSelesai }: { kodeToko:
   const set = (kode: string, k: 'display' | 'backroom', v: number) => setStok((x) => x.map((s) => (s.kode_sku === kode ? { ...s, [k]: v } : s)));
   const terisi = stok.filter((s) => s.display || s.backroom).length;
   const jumlahKomp = komp.filter((k) => k.nama_produk.trim()).length;
+  const adaKompetitor = channel === 'GT';
 
   const simpan = () => {
-    const v = validasiStok(stok, komp);
+    // MT tidak mencatat stok kompetitor.
+    const v = validasiStok(stok, adaKompetitor ? komp : []);
     setErr(v.error);
     if (v.error.length) return;
     simpanStok({ id: existing?.id ?? newId(), kode_toko: kodeToko, kode_salesman: sales, tanggal: D, internal: v.internal, kompetitor: v.kompetitor, createdAt: new Date().toISOString() });
@@ -67,23 +69,25 @@ export function StokStep({ kodeToko, sales, D, channel, onSelesai }: { kodeToko:
 
   return (
     <>
-      <Segmented
-        block
-        label="Jenis stok"
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: 'internal', label: `Produk Tigaraksa${terisi ? ` (${terisi})` : ''}` },
-          { value: 'kompetitor', label: `Kompetitor${jumlahKomp ? ` (${jumlahKomp})` : ''}` },
-        ]}
-      />
+      {adaKompetitor && (
+        <Segmented
+          block
+          label="Jenis stok"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'internal', label: `Produk Tigaraksa${terisi ? ` (${terisi})` : ''}` },
+            { value: 'kompetitor', label: `Kompetitor${jumlahKomp ? ` (${jumlahKomp})` : ''}` },
+          ]}
+        />
+      )}
       {err.length > 0 && (
         <div role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
           {err[0]}
         </div>
       )}
 
-      {tab === 'internal' ? (
+      {tab === 'internal' || !adaKompetitor ? (
         <>
           <SkuPicker
             produk={kandidat}

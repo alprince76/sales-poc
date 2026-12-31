@@ -149,6 +149,42 @@ export function ringkasUpload(
     };
   }
 
+  if (tipe === 'isikarton') {
+    const produkKode = new Set(data.produk.map((p) => normKode(p.kode_sku)));
+    const asing = kodeTidakAda(data.isikarton.map((x) => x.kode_sku), produkKode);
+    if (data.produk.length && asing.length) warning.push(`${asing.length} SKU di Data Isi Karton tidak ada di Master SKU: ${contoh(asing)}`);
+    return { baris: [{ label: 'SKU', nilai: data.isikarton.length.toLocaleString('id-ID') }], warning };
+  }
+
+  if (tipe === 'sr') {
+    const principal = new Set(data.produk.map((p) => normDivisi(p.divisi)));
+    const asing = [...new Set(data.sr.filter((x) => !principal.has(normDivisi(x.principal))).map((x) => x.principal))];
+    if (data.produk.length && asing.length) warning.push(`${asing.length} principal di Data SR tidak ada di Master SKU (cek ejaan): ${contoh(asing)}`);
+    const sales = new Set(data.sr.map((x) => normKode(x.kode_salesman || x.salesman || '')));
+    return {
+      baris: [
+        { label: 'SR', nilai: new Set(data.sr.map((x) => x.nama_sr)).size.toLocaleString('id-ID') },
+        { label: 'Salesman', nilai: sales.size.toLocaleString('id-ID') },
+        { label: 'Principal', nilai: new Set(data.sr.map((x) => normDivisi(x.principal))).size.toLocaleString('id-ID') },
+      ],
+      warning,
+    };
+  }
+
+  if (tipe === 'statuspo') {
+    const tolak = data.statuspo.filter((x) => x.order_rejection || x.pod_rejection).length;
+    const tgl = data.statuspo.map((x) => x.tanggal).sort();
+    return {
+      baris: [
+        { label: 'Baris', nilai: data.statuspo.length.toLocaleString('id-ID') },
+        { label: 'Toko', nilai: new Set(data.statuspo.map((x) => x.kode_toko)).size.toLocaleString('id-ID') },
+        { label: 'Baris ditolak', nilai: tolak.toLocaleString('id-ID') },
+        { label: 'Tanggal', nilai: tgl.length ? `${tgl[0]} s/d ${tgl[tgl.length - 1]}` : '–' },
+      ],
+      warning,
+    };
+  }
+
   if (tipe === 'msl') {
     const toko = new Set(data.msl.map((m) => normKode(m.kode_toko)));
     return {

@@ -36,7 +36,7 @@ export function isiDariNama(nama: string | undefined): number | null {
 /**
  * Gabung Master SKU + Order Rules + Price List.
  * - SKU tanpa rule → MOQ 1, satuan "Pcs".
- * - Isi karton = rule → tertulis di nama SKU (isiDariNama) → 1.
+ * - Isi karton = Data Isi Karton → rule (MOQ GT) → tertulis di nama SKU (isiDariNama) → 1.
  * - Nama = kolom new_material bila ada.
  * - Harga = Price List untuk channel tsb → Price List tanpa channel → harga Master SKU.
  */
@@ -45,8 +45,10 @@ export function gabungProduk(
   rules: readonly OrderRule[],
   price: readonly PriceList[] = [],
   channel: ChannelHarga = 'GT',
+  isiKarton: readonly { kode_sku: string; isi_karton: number }[] = [],
 ): ProdukLengkap[] {
   const r = new Map(rules.map((x) => [normKode(x.kode_sku), x]));
+  const isi = new Map(isiKarton.filter((x) => x.isi_karton >= 1).map((x) => [normKode(x.kode_sku), x.isi_karton]));
   const hargaCh = new Map<string, number>();
   const hargaUmum = new Map<string, number>();
   for (const x of price) {
@@ -64,7 +66,7 @@ export function gabungProduk(
       harga: hargaCh.get(kode) ?? hargaUmum.get(kode) ?? p.harga,
       satuan: rule?.satuan ?? 'Pcs',
       moq: Math.max(1, rule?.moq ?? 1),
-      isi_karton: Math.max(1, rule?.isi_karton ?? isiDariNama(p.new_material) ?? isiDariNama(p.nama_sku) ?? 1),
+      isi_karton: Math.max(1, isi.get(kode) ?? rule?.isi_karton ?? isiDariNama(p.new_material) ?? isiDariNama(p.nama_sku) ?? 1),
       punyaMoq: !!rule,
     };
   });

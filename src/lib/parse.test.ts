@@ -169,6 +169,9 @@ describe('v11: file mentah & template', () => {
       targetgt: [{ kode_salesman: '000024', divisi: 'CP PRINGLES', periode: '2026-12', target_sales: 250000000 }],
       targettoko: [{ kode_toko: 'M1', nama_toko: 'BORMA', kode_sku: '124024', periode: '2026-12', target_sales: 1000000 }],
       branch: [{ kode_branch: 'K16', kode_salesman: '002', salesman: 'ACE' }],
+      isikarton: [{ kode_sku: '124024', isi_karton: 24 }],
+      sr: [{ kode_salesman: '002', salesman: 'ACE', nama_sr: 'SR COMBINE', principal: 'PT DISTRIVERSA BUANAMAS' }],
+      statuspo: [{ kode_toko: '103387', no_po: 'D1301226', no_so: 'SO1', tanggal: '2026-12-24', kode_sku: '124024', nama_sku: 'A', qty: 24, qty_reject: 24, status_so: 'Close', order_rejection: 'Salah Harga/Discount', pod_rejection: 'Toko tutup' }],
     };
     for (const t of SEMUA_TIPE) {
       const wb = bacaWorkbook(XLSX.write(buatWorkbook(t, contoh[t]), { type: 'array', bookType: 'xlsx' }));

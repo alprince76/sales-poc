@@ -7,10 +7,10 @@ import { normalizeBulan, normalizeDate } from './dates';
 import { kunciTarget, kunciTargetGT, kunciTargetToko } from './target';
 import { indeksHari, NAMA_HARI_PJP, SIKLUS_MINGGU } from './pjp';
 import { normKode } from './billing';
-import type { AvgOrder, Branch, TargetGT, TargetSales, TargetToko, DataSet, Faktur, HistoriSales, Kunjungan, MasterToko, MslListing, OrderRule, PriceList, Produk } from './types';
+import type { AvgOrder, Branch, IsiKarton, SrSales, StatusPo, TargetGT, TargetSales, TargetToko, DataSet, Faktur, HistoriSales, Kunjungan, MasterToko, MslListing, OrderRule, PriceList, Produk } from './types';
 
 export type TipeData = keyof DataSet;
-export const SEMUA_TIPE: TipeData[] = ['master', 'rovi', 'pjp', 'produk', 'rules', 'histori', 'msl', 'price', 'priceexcl', 'avgorder', 'target', 'targetgt', 'targettoko', 'branch'];
+export const SEMUA_TIPE: TipeData[] = ['master', 'rovi', 'pjp', 'produk', 'rules', 'histori', 'msl', 'price', 'priceexcl', 'avgorder', 'target', 'targetgt', 'targettoko', 'branch', 'isikarton', 'sr', 'statuspo'];
 
 type JenisKolom = 'string' | 'date' | 'int' | 'bool' | 'bulan';
 interface Kolom {
@@ -171,6 +171,38 @@ export const SKEMA: Record<TipeData, { sheet: string; kolom: Kolom[] }> = {
       { nama: 'kode_branch', jenis: 'string', wajib: true, alias: ['branch', 'kode_cabang', 'cabang', 'kd_branch', 'branch_code'] },
       { nama: 'kode_salesman', jenis: 'string', wajib: true, alias: ['kode_sales', 'kd_salesman', 'salesman_code', 'kode_sr'] },
       { nama: 'salesman', jenis: 'string', wajib: false, alias: ['nama_salesman', 'nama_sales', 'salesman_name'] },
+    ],
+  },
+  isikarton: {
+    sheet: 'Isi_Karton',
+    kolom: [
+      { nama: 'kode_sku', jenis: 'string', wajib: true, alias: ['sku', 'material', 'kode_material', 'material_code', 'kode_barang', 'item_code'] },
+      { nama: 'isi_karton', jenis: 'int', wajib: true, alias: ['numerator', 'isi_per_karton', 'pcs_per_karton', 'pcs_per_car', 'isi_car', 'konversi', 'jumlah_pcs'] },
+    ],
+  },
+  sr: {
+    sheet: 'Data_SR',
+    kolom: [
+      { nama: 'kode_salesman', jenis: 'string', wajib: false, alias: ['kode_sales', 'kd_salesman', 'salesman_code'] },
+      { nama: 'salesman', jenis: 'string', wajib: false, alias: ['nama_salesman', 'nama_sales', 'salesman_name', 'sales'] },
+      { nama: 'nama_sr', jenis: 'string', wajib: true, alias: ['sr', 'grup_sr', 'group_sr', 'nama_group'] },
+      { nama: 'principal', jenis: 'string', wajib: true, alias: ['divisi', 'principal_name', 'nama_principal'] },
+    ],
+  },
+  statuspo: {
+    sheet: 'Status_PO',
+    kolom: [
+      { nama: 'kode_toko', jenis: 'string', wajib: true, alias: ['customer', 'cust_code', 'kode_customer', 'customer_code', 'kode_outlet', 'outlet'] },
+      { nama: 'no_po', jenis: 'string', wajib: false, alias: ['po_no', 'nomor_po'] },
+      { nama: 'no_so', jenis: 'string', wajib: false, alias: ['so_no', 'nomor_so'] },
+      { nama: 'tanggal', jenis: 'date', wajib: true, alias: ['tgl_so', 'tanggal_so', 'so_date', 'tgl_po', 'tanggal_po', 'po_date'] },
+      { nama: 'kode_sku', jenis: 'string', wajib: true, alias: ['product', 'kode_product', 'product_code', 'kode_produk', 'sku', 'material'] },
+      { nama: 'nama_sku', jenis: 'string', wajib: false, alias: ['product_desc', 'product_description', 'nama_produk', 'material_description'] },
+      { nama: 'qty', jenis: 'int', wajib: false, alias: ['qty_order', 'qty_so', 'quantity'] },
+      { nama: 'qty_reject', jenis: 'int', wajib: false, alias: ['qty_rejected', 'qty_rejected_order', 'qty_rejection', 'qty_reject_order'] },
+      { nama: 'status_so', jenis: 'string', wajib: false, alias: ['status'] },
+      { nama: 'order_rejection', jenis: 'string', wajib: false, alias: ['order_rejection_desc', 'order_rejection_description'] },
+      { nama: 'pod_rejection', jenis: 'string', wajib: false, alias: ['pod_rejection_desc', 'pod_rejection_description'] },
     ],
   },
 };
@@ -510,7 +542,17 @@ function parseRows<T>(tipe: TipeData, header: unknown[], rows: Rows, peta?: Peta
       if (seenFaktur.has(sm)) alasan.push(`Kode salesman ${sm} sudah ada di baris sebelumnya (satu salesman hanya di satu branch)`);
       seenFaktur.add(sm);
     }
-    if ((tipe === 'produk' || tipe === 'rules') && !alasan.length) {
+    if (tipe === 'isikarton' && !alasan.length && (obj.isi_karton as number) < 1) alasan.push('Isi karton minimal 1');
+    if (tipe === 'sr' && !alasan.length) {
+      if (!obj.kode_salesman && !obj.salesman) alasan.push('Kode salesman atau nama salesman wajib diisi salah satu');
+      else {
+        obj.nama_sr = String(obj.nama_sr).trim().toUpperCase();
+        const key = `${obj.kode_salesman ?? ''}|${String(obj.salesman ?? '').toUpperCase()}|${String(obj.principal).trim().toUpperCase()}`;
+        if (seenFaktur.has(key)) alasan.push(`Principal ${obj.principal} untuk salesman ${obj.kode_salesman ?? obj.salesman} sudah ada di baris sebelumnya`);
+        seenFaktur.add(key);
+      }
+    }
+    if ((tipe === 'produk' || tipe === 'rules' || tipe === 'isikarton') && !alasan.length) {
       const sku = obj.kode_sku as string;
       if (seenFaktur.has(sku)) alasan.push(`Kode SKU ${sku} sudah ada di baris sebelumnya`);
       seenFaktur.add(sku);
@@ -541,6 +583,9 @@ export function parseSheet(tipe: 'targetgt', ws: XLSX.WorkSheet): HasilParse<Tar
 export function parseSheet(tipe: 'targettoko', ws: XLSX.WorkSheet): HasilParse<TargetToko>;
 export function parseSheet(tipe: 'price' | 'priceexcl', ws: XLSX.WorkSheet): HasilParse<PriceList>;
 export function parseSheet(tipe: 'branch', ws: XLSX.WorkSheet): HasilParse<Branch>;
+export function parseSheet(tipe: 'isikarton', ws: XLSX.WorkSheet): HasilParse<IsiKarton>;
+export function parseSheet(tipe: 'sr', ws: XLSX.WorkSheet): HasilParse<SrSales>;
+export function parseSheet(tipe: 'statuspo', ws: XLSX.WorkSheet): HasilParse<StatusPo>;
 export function parseSheet(tipe: TipeData, ws: XLSX.WorkSheet, peta?: PetaKolom): HasilParse<unknown>;
 export function parseSheet(tipe: TipeData, ws: XLSX.WorkSheet, peta?: PetaKolom): HasilParse<unknown> {
   const a = analisaSheet(tipe, ws, peta);
@@ -706,5 +751,8 @@ export function bacaDataSet(wb: XLSX.WorkBook) {
     targetgt: opt('targetgt', (ws) => parseSheet('targetgt', ws)),
     targettoko: opt('targettoko', (ws) => parseSheet('targettoko', ws)),
     branch: opt('branch', (ws) => parseSheet('branch', ws)),
+    isikarton: opt('isikarton', (ws) => parseSheet('isikarton', ws)),
+    sr: opt('sr', (ws) => parseSheet('sr', ws)),
+    statuspo: opt('statuspo', (ws) => parseSheet('statuspo', ws)),
   };
 }

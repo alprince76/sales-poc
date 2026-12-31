@@ -142,7 +142,7 @@ export function cariToko(kodeIsi: unknown, namaIsi0: unknown, boleh: ReadonlySet
 export function keSatuanDasar(qty: number, satuan: unknown, p: Pick<ProdukLengkap, 'kode_sku' | 'satuan' | 'isi_karton'>): { qty: number; alasan: string | null } {
   if (!['CAR', 'CTN', 'KARTON', 'DUS', 'BOX'].includes(String(satuan ?? '').trim().toUpperCase())) return { qty, alasan: null };
   if (p.isi_karton > 1) return { qty: qty * p.isi_karton, alasan: null };
-  return { qty, alasan: `Isi per karton SKU ${normKode(p.kode_sku)} belum diketahui; tulis qty dalam ${p.satuan}` };
+  return { qty, alasan: `Isi per karton SKU ${normKode(p.kode_sku)} belum diketahui (upload Data Isi Karton); atau tulis qty dalam ${p.satuan}` };
 }
 
 export function bacaFilePo(ws: XLSX.WorkSheet, ctx: KonteksPo): HasilPo {

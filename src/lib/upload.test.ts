@@ -25,6 +25,9 @@ describe('US-A2 Ringkasan & warning upload', () => {
     price: [],
     priceexcl: [],
     branch: [],
+    isikarton: [],
+    sr: [],
+    statuspo: [],
   };
 
   it('Kode toko di PJP tidak ada di ROVI → upload tetap berhasil + warning "1 toko tidak ditemukan di data ROVI"', () => {

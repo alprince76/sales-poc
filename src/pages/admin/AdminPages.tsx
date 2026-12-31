@@ -600,7 +600,7 @@ export function PenagihanPage() {
 
 // ───────────────────────── Purchase Order ─────────────────────────
 
-type KolomPO = 'cust' | 'nosales' | 'branch' | 'exp' | 'req' | 'payment' | 'item' | 'tanggal' | 'salesman' | 'toko' | 'sku' | 'total' | 'status';
+type KolomPO = 'cust' | 'nosales' | 'branch' | 'exp' | 'req' | 'payment' | 'item' | 'tanggal' | 'kodesales' | 'salesman' | 'toko' | 'sku' | 'total' | 'status';
 
 export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
   const izinPO = useIzin('ops.po');
@@ -654,6 +654,7 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
     payment: paymentDari,
     item: jumlahItem,
     tanggal: (p) => p.tanggal,
+    kodesales: (p) => p.kode_salesman,
     salesman: (p) => namaSR(p.kode_salesman),
     toko: (p) => nama(p.kode_toko),
     sku: (p) => p.items.length,
@@ -819,6 +820,7 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
               {judul('exp', 'EXP Date')}
               {judul('req', 'Req. Delv')}
               {judul('payment', 'Payment')}
+              {judul('kodesales', 'Kode Sales')}
               {judul('salesman', 'Salesman')}
               {judul('toko', 'Toko')}
               {judul('sku', 'SKU', true)}
@@ -855,6 +857,7 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
                 <td className="whitespace-nowrap" title={LABEL_PAYMENT[paymentDari(p)]}>
                   {paymentDari(p)}
                 </td>
+                <td className="whitespace-nowrap font-mono text-xs">{p.kode_salesman}</td>
                 <td className="whitespace-nowrap">{namaSR(p.kode_salesman)}</td>
                 <td className="max-w-[220px] truncate" title={nama(p.kode_toko)}>
                   {nama(p.kode_toko)}
@@ -880,7 +883,7 @@ export function POPage({ channel }: { channel: 'GT' | 'MT' }) {
               </tr>
               {buka === p.id && (
                 <tr className="bg-slate-50/70">
-                  <td colSpan={(bolehPilih ? 13 : 12) + (channel === 'GT' ? 1 : 0)}>
+                  <td colSpan={(bolehPilih ? 14 : 13) + (channel === 'GT' ? 1 : 0)}>
                     <p className="pb-1 text-xs text-slate-500">
                       No PO aplikasi <span className="font-mono text-slate-700">{p.no_po}</span>
                     </p>

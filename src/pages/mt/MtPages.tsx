@@ -12,7 +12,7 @@ import { formatJam, formatTimestamp, latestUpdate, useData } from '../../state';
 import { SalesBody, SalesHeader, SalesLayout, type NavItem } from '../sales/SalesLayout';
 import { useSalesSession } from '../sales/session';
 import { AchievementToko } from './AchievementToko';
-import { useMulaiProgres, useRuteMT, type BarisRuteMT } from './shared';
+import { useMulaiProgres, useRuteMT, useSrSales, type BarisRuteMT } from './shared';
 
 const NAV_MT: NavItem[] = [
   { to: '/mt', label: 'Rute', icon: RouteIcon, end: true },
@@ -62,7 +62,7 @@ function KartuTokoMT({ r, onClick }: { r: BarisRuteMT; onClick: () => void }) {
               <Badge tone="green">Semua SKU sudah transaksi</Badge>
             )}
             {r.keranjang > 0 && <Badge tone="brand">{r.keranjang} SKU di keranjang</Badge>}
-            {r.poHariIni > 0 && <Badge tone="green">PO terkirim</Badge>}
+            {r.poHariIni > 0 && <Badge tone="green">PO tersubmit</Badge>}
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
@@ -320,7 +320,7 @@ export function MtOrderPage() {
             ))}
           </ul>
         )}
-        <SectionTitle right={formatRupiah(po.reduce((s, p) => s + p.total, 0))}>PO terkirim hari ini</SectionTitle>
+        <SectionTitle right={formatRupiah(po.reduce((s, p) => s + p.total, 0))}>PO tersubmit hari ini</SectionTitle>
         {po.length === 0 ? (
           <p className="text-sm text-slate-500">Belum ada PO hari ini.</p>
         ) : (
@@ -349,6 +349,7 @@ export function MtAktivitasPage() {
   const { kode, setKode, D, salesmen } = useSalesSession();
   const { aktivitas, masterIdx, updatedAt } = useData();
   const rows = useRuteMT(kode, D);
+  const sr = useSrSales(kode);
   const po = aktivitas.po.filter((p) => p.kode_salesman === kode && p.tanggal === D);
   const stok = aktivitas.stok.filter((s) => s.kode_salesman === kode && s.tanggal === D);
   const nama = (k: string) => masterIdx.get(k)?.nama_toko ?? k;
@@ -366,10 +367,15 @@ export function MtAktivitasPage() {
       <SalesBody>
         <UploadPoBanyakToko channel="MT" />
         <InfoPoTanggalLain kode={kode} D={D} />
+        {sr && (
+          <p className="text-xs text-slate-500" data-sr-sales>
+            SR: <b className="text-slate-700">{sr.sr.join(', ')}</b> · SKU Listed & Achievement hanya principal SR ini
+          </p>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <SummaryCard label="Toko order" value={`${rows.filter((r) => tokoPO.has(r.kode_toko)).length}/${rows.length}`} accent="green" />
           <SummaryCard label="SKU Listed aktif" value={`${listed ? Math.round(((listed - warning) / listed) * 100) : 100}%`} accent="green" />
-          <SummaryCard label="PO terkirim" value={po.length} accent="brand" />
+          <SummaryCard label="PO tersubmit" value={po.length} accent="brand" />
           <SummaryCard label="Nilai PO" value={formatRupiah(po.reduce((s, p) => s + p.total, 0))} accent="brand" />
         </div>
         <AchievementToko sales={kode} bulan={bulanDari(D)} />
